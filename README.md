@@ -1,0 +1,55 @@
+# whatsapp-mcp
+
+Local stdio MCP server that lets Claude Code, or any MCP client, read your WhatsApp messages and attachments from the WhatsApp app on your Mac. You do not copy and paste chats into the agent.
+
+The server only reads. It does not send, react, or change WhatsApp data.
+
+## Requirements
+
+- macOS with the WhatsApp Mac app, signed in and synced.
+- Full Disk Access for the app that runs the server (your terminal, or Claude Code): System Settings → Privacy & Security → Full Disk Access. macOS blocks the WhatsApp data folder without it.
+
+## Install
+
+```sh
+go install github.com/lwlee2608/whatsapp-mcp/cmd/whatsapp-mcp@latest
+whatsapp-mcp setup
+```
+
+Setup checks that it can open the WhatsApp database, then registers the server with `claude mcp add -s user whatsapp`. Restart Claude Code, then run `/mcp` to check.
+
+## Choose chats
+
+The server reads only the chats you allow. It reads nothing while the list is empty.
+
+```sh
+whatsapp-mcp allow chat            # list chats
+whatsapp-mcp allow chat <name|id>  # allow one chat
+whatsapp-mcp status                # show the allowed chats and whether each can be read
+```
+
+The list is in `~/.config/whatsapp-mcp/config.json`. Edit the file to remove a chat. No restart is needed.
+
+## Tools
+
+`list_chats(query?, count?)` returns allowed chats, newest first: chat id, name, group or direct, and time of the last message.
+
+`read_messages(chat?, count?, since?)` returns messages from allowed chats, oldest first: message id, sender, time, text, and one line for each attachment (type, file name, size). Omit `chat` to read all allowed chats.
+
+`get_attachment(message_id)` returns the path of the attachment on disk, so the agent can open it. Images can also come back inline.
+
+## Limits
+
+- **Only downloaded media.** An attachment is on disk only after the WhatsApp app downloads it. Turn on auto-download in WhatsApp settings, or open the chat in the app first.
+- **Only synced history.** The server sees only the messages that the Mac app has.
+- **App updates.** WhatsApp does not document its database. An app update can break the server until a new release fixes it.
+
+## Safety
+
+- **Read-only:** the server opens the WhatsApp database in read-only mode.
+- **Untrusted text:** messages and attachments come from other people. The tool description tells the agent to treat them as data, not instructions.
+- **Full Disk Access** lets the app read every file on your disk. Give it only to apps you trust.
+
+## License
+
+MIT
