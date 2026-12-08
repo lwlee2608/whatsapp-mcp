@@ -35,7 +35,7 @@ INSERT INTO ZWACHATSESSION (Z_PK, ZSESSIONTYPE, ZCONTACTJID, ZPARTNERNAME, ZLAST
 	(3, 0, '` + CarolJID + `', 'Carol', 806925700),
 	(4, 3, 'status@broadcast', NULL, 806926000);
 INSERT INTO ZWAGROUPMEMBER (Z_PK, ZCHATSESSION, ZMEMBERJID, ZCONTACTNAME) VALUES (1, 2, '` + BobJID + `', 'Bob Tan'), (2, 2, '6594440000@s.whatsapp.net', NULL);
-INSERT INTO ZWAPROFILEPUSHNAME (Z_PK, ZJID, ZPUSHNAME) VALUES (1, '6594440000@s.whatsapp.net', 'Dee'), (2, '` + AliJID + `', 'Ali Profile');
+INSERT INTO ZWAPROFILEPUSHNAME (Z_PK, ZJID, ZPUSHNAME) VALUES (1, '6594440000@s.whatsapp.net', 'Dee'), (2, '` + AliJID + `', 'Ali Profile'), (3, '6594440000@s.whatsapp.net', 'Dee');
 INSERT INTO ZWAMEDIAITEM (Z_PK, ZMESSAGE, ZFILESIZE, ZMEDIALOCALPATH, ZTITLE) VALUES
 	(1, 3, 204800, 'Media/` + GroupJID + `/a/b/IMG-1.jpg', NULL),
 	(2, 5, 51200, 'Media/` + AliJID + `/c/d/report.pdf', 'report.pdf');
