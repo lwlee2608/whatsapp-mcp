@@ -133,7 +133,7 @@ func TestAllReloadsAndReadsEveryChat(t *testing.T) {
 		t.Fatalf("read:\n%s", got)
 	}
 	got = summary(decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "family"})))
-	if got != "Family Bob Tan:  [image, IMG-1.jpg, 200 KB]\nFamily Dee: dinner at 7\nFamily me: ok" {
+	if got != "Family Bob Tan: beach day [image, IMG-1.jpg, 200 KB]\nFamily Dee: dinner at 7\nFamily me: ok" {
 		t.Fatalf("group:\n%s", got)
 	}
 }

@@ -53,7 +53,7 @@ func TestMessages(t *testing.T) {
 		got = append(got, line)
 	}
 	want := []string{
-		`3 Family Bob Tan "" [image IMG-1.jpg 204800]`,
+		`3 Family Bob Tan "beach day" [image IMG-1.jpg 204800]`,
 		`4 Family Dee "dinner at 7"`,
 		`5 Ali Ali "" [document report.pdf 51200]`,
 		`7 Family me "ok"`,

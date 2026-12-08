@@ -158,9 +158,12 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 			m.Sender = "me"
 		}
 		if typ, ok := mediaTypes[kind]; ok {
-			name := title
+			name := ""
 			if local != "" {
 				name = path.Base(local)
+			}
+			if m.Text == "" && title != name {
+				m.Text = title
 			}
 			m.Attachment = &Attachment{Type: typ, FileName: name, Size: size}
 		}
