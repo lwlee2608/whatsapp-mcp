@@ -6,7 +6,7 @@ import (
 	"os"
 )
 
-const maxImageBytes = 5 << 20
+const maxImageBytes = 3 << 20
 
 var imageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
 
