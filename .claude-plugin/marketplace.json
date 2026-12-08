@@ -1,0 +1,14 @@
+{
+  "name": "whatsapp-mcp",
+  "owner": {
+    "name": "lwlee2608"
+  },
+  "plugins": [
+    {
+      "name": "whatsapp-mcp",
+      "source": "./",
+      "description": "Read WhatsApp messages and attachments in allowed chats from the WhatsApp Mac app."
+    }
+  ],
+  "description": "whatsapp-mcp plugin: read WhatsApp messages and attachments from the WhatsApp Mac app"
+}

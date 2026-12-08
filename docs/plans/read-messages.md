@@ -44,10 +44,10 @@ The agent gets the file of an attachment in an allowed chat.
 ### Phase 2b — User installs it as a plugin
 The user installs the plugin or runs `whatsapp-mcp setup`, and Claude Code has the server.
 **Blocked by:** 1
-- [ ] Add `setup` that checks the database opens, explains Full Disk Access when it does not, and registers with `claude mcp add -s user whatsapp` unless run by the plugin (internal/setup)
-- [ ] Add the plugin manifest, marketplace entry, and launcher that downloads and checksums release binaries (.claude-plugin, scripts)
-- [ ] Add the `whatsapp-setup` skill (skills)
-- [ ] Add CI and tag-triggered release workflows (.github)
+- [x] Add `setup` that checks the database opens, explains Full Disk Access when it does not, and registers with `claude mcp add -s user whatsapp` unless run by the plugin (internal/setup)
+- [x] Add the plugin manifest, marketplace entry, and launcher that downloads and checksums release binaries (.claude-plugin, scripts)
+- [x] Add the `whatsapp-setup` skill (skills)
+- [x] Add CI and tag-triggered release workflows (.github)
 **Verify:** `make dist` builds both darwin binaries and `checksums.txt`; `bin/whatsapp-mcp setup` with an unreadable database path prints the Full Disk Access instructions and exits non-zero; `claude plugin validate .` passes.
 
 ## Demo

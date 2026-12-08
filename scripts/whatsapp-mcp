@@ -1,0 +1,49 @@
+#!/bin/sh
+# stdout carries MCP JSON-RPC; all other output must go to stderr.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" | head -n 1)
+[ -n "$version" ] || { echo "whatsapp-mcp: no version in plugin.json" >&2; exit 1; }
+
+case $(uname -s) in
+Darwin) os=darwin ;;
+Linux) echo "whatsapp-mcp: Linux is not supported yet; it needs the WhatsApp Mac app" >&2; exit 1 ;;
+*) echo "whatsapp-mcp: unsupported OS $(uname -s); only macOS is supported" >&2; exit 1 ;;
+esac
+case $(uname -m) in
+x86_64 | amd64) arch=amd64 ;;
+arm64 | aarch64) arch=arm64 ;;
+*) echo "whatsapp-mcp: unsupported CPU $(uname -m)" >&2; exit 1 ;;
+esac
+
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/whatsapp-mcp/$version"
+url="https://github.com/lwlee2608/whatsapp-mcp/releases/download/v$version"
+if [ -n "${WHATSAPP_MCP_RELEASE_URL:-}" ]; then
+	dir="${XDG_CACHE_HOME:-$HOME/.cache}/whatsapp-mcp/dev"
+	url=$WHATSAPP_MCP_RELEASE_URL
+fi
+name="whatsapp-mcp_${os}_${arch}"
+bin="$dir/$name"
+[ -z "${WHATSAPP_MCP_RELEASE_URL:-}" ] || rm -f "$bin"
+
+if [ ! -x "$bin" ]; then
+	mkdir -p "$dir"
+	tmp=$(mktemp -d "$dir/.download.XXXXXX")
+	trap 'rm -rf "$tmp"' EXIT
+	echo "whatsapp-mcp: downloading $url/$name" >&2
+	curl -fsSL -o "$tmp/$name" "$url/$name" >&2
+	curl -fsSL -o "$tmp/checksums.txt" "$url/checksums.txt" >&2
+	want=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/checksums.txt")
+	got=$(shasum -a 256 "$tmp/$name" | cut -d ' ' -f 1)
+	if [ -z "$want" ] || [ "$want" != "$got" ]; then
+		echo "whatsapp-mcp: checksum mismatch for $name" >&2
+		exit 1
+	fi
+	chmod 755 "$tmp/$name"
+	mv -f "$tmp/$name" "$bin"
+	rm -rf "$tmp"
+	trap - EXIT
+fi
+
+exec "$bin" "$@"

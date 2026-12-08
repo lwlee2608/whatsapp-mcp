@@ -10,6 +10,18 @@ import (
 	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp/fixture"
 )
 
+func TestRun(t *testing.T) {
+	ctx := context.Background()
+	var out bytes.Buffer
+	if err := Run(ctx, Options{DBPath: fixture.Build(t), Out: &out}); err != nil || !strings.Contains(out.String(), "✓ Database") {
+		t.Fatalf("run = %q, %v", out.String(), err)
+	}
+	out.Reset()
+	if err := Run(ctx, Options{DBPath: "/nonexistent/ChatStorage.sqlite", Out: &out}); err == nil || !strings.Contains(out.String(), "Full Disk Access") {
+		t.Fatalf("run = %q, %v", out.String(), err)
+	}
+}
+
 func TestAllowChatAndStatus(t *testing.T) {
 	ctx := context.Background()
 	var out bytes.Buffer

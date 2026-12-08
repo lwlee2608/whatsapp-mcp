@@ -19,6 +19,7 @@ var AppVersion = "dev"
 
 const usage = `Usage:
   whatsapp-mcp                       run the MCP server on stdio
+  whatsapp-mcp setup [--no-register] check the database opens, and register with Claude Code
   whatsapp-mcp allow chat [name|id]  list chats, or allow one
   whatsapp-mcp allow all             allow every chat
   whatsapp-mcp status                show the database and the allowed chats
@@ -34,6 +35,8 @@ func main() {
 		serve()
 	case len(args) == 1 && args[0] == "--version":
 		fmt.Println(AppVersion)
+	case len(args) > 0 && args[0] == "setup":
+		runSetup(args[1:])
 	case len(args) > 1 && args[0] == "allow" && args[1] == "chat":
 		run(strings.Join(args[2:], " "), setup.AllowChat)
 	case len(args) == 2 && args[0] == "allow" && args[1] == "all":
@@ -50,6 +53,9 @@ func paths() (string, string, error) {
 	dir, err := config.Dir()
 	if err != nil {
 		return "", "", err
+	}
+	if db := os.Getenv("WHATSAPP_MCP_DB"); db != "" {
+		return dir, db, nil
 	}
 	db, err := whatsapp.DefaultPath()
 	return dir, db, err
