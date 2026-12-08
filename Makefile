@@ -1,7 +1,7 @@
 GO = $(shell which go 2>/dev/null)
 
 APP             := whatsapp-mcp
-VERSION         ?= v$(shell jq -r .version .claude-plugin/plugin.json)
+VERSION         ?= v$(shell sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' .claude-plugin/plugin.json | head -n 1)
 LDFLAGS         := -ldflags "-s -w -X main.AppVersion=$(VERSION)"
 PLATFORMS       := darwin/amd64 darwin/arm64
 
