@@ -38,7 +38,7 @@ The user allows chats from the CLI, and the agent lists them and reads their mes
 ### Phase 2a — Agent opens attachments
 The agent gets the file of an attachment in an allowed chat.
 **Blocked by:** 1
-- [ ] Add `get_attachment` with path return, inline images, and a clear error for files not downloaded or in chats not allowed (internal/tools)
+- [x] Add `get_attachment` with path return, inline images, and a clear error for files not downloaded or in chats not allowed (internal/tools)
 **Verify:** `make test` passes fixture tests showing: a downloaded image returns its path and inline image, a missing file returns the not-downloaded error, and an attachment in a chat not allowed is refused.
 
 ### Phase 2b — User installs it as a plugin

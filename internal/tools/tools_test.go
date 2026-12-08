@@ -172,7 +172,7 @@ func TestDescriptionsWarnUntrusted(t *testing.T) {
 	}
 	defer session.Close()
 	res, err := session.ListTools(ctx, nil)
-	if err != nil || len(res.Tools) != 2 {
+	if err != nil || len(res.Tools) != 3 {
 		t.Fatalf("tools = %+v, %v", res, err)
 	}
 	for _, tool := range res.Tools {
