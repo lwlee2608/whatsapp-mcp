@@ -42,6 +42,8 @@ whatsapp-mcp status                # show the allowed chats and whether each can
 
 The list is in `~/.config/whatsapp-mcp/config.json`. Edit the file to remove a chat. No restart is needed.
 
+Set `WHATSAPP_MCP_DB` to read a WhatsApp database at another path.
+
 ## Tools
 
 `list_chats(query?, count?)` returns allowed chats, newest first: chat id, name, group or direct, and time of the last message.
