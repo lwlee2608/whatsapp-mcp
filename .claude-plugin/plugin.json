@@ -1,0 +1,14 @@
+{
+  "name": "whatsapp-mcp",
+  "description": "Read WhatsApp messages and attachments in allowed chats from the WhatsApp Mac app. macOS only. Run /whatsapp-mcp:whatsapp-setup first.",
+  "version": "0.1.0",
+  "author": { "name": "lwlee2608" },
+  "repository": "https://github.com/lwlee2608/whatsapp-mcp",
+  "license": "MIT",
+  "keywords": ["whatsapp", "mcp", "macos"],
+  "mcpServers": {
+    "whatsapp": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/whatsapp-mcp"
+    }
+  }
+}

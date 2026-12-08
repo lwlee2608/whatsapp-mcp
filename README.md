@@ -11,6 +11,18 @@ The server only reads. It does not send, react, or change WhatsApp data.
 
 ## Install
 
+As a Claude Code plugin (macOS only):
+
+```
+/plugin marketplace add lwlee2608/whatsapp-mcp
+/plugin install whatsapp-mcp@whatsapp-mcp
+/whatsapp-mcp:whatsapp-setup
+```
+
+The plugin downloads the release binary for your Mac and checks its checksum. The setup skill checks Full Disk Access and helps you allow chats.
+
+Or with Go:
+
 ```sh
 go install github.com/lwlee2608/whatsapp-mcp/cmd/whatsapp-mcp@latest
 whatsapp-mcp setup
