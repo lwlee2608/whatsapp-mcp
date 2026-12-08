@@ -27,6 +27,29 @@ func chats(ctx context.Context, dbPath string) ([]whatsapp.Chat, error) {
 	return db.Chats(ctx)
 }
 
+const diskAccess = `✗ Cannot open the WhatsApp database: %v
+  1. Install the WhatsApp Mac app, sign in, and let it sync.
+  2. Open System Settings > Privacy & Security > Full Disk Access.
+  3. Turn on the app that runs whatsapp-mcp: your terminal, or Claude Code. Use + to add it if it is not listed.
+  4. Quit and reopen that app, then run whatsapp-mcp setup again.
+  Full Disk Access lets the app read every file on the disk, so give it only to apps you trust.
+`
+
+func Run(ctx context.Context, opts Options) error {
+	db, err := whatsapp.Open(ctx, opts.DBPath)
+	if err == nil {
+		defer db.Close()
+		var all []whatsapp.Chat
+		if all, err = db.Chats(ctx); err == nil {
+			fmt.Fprintf(opts.Out, "✓ Database: %s (%d chats)\n", opts.DBPath, len(all))
+			fmt.Fprintln(opts.Out, "→ Then allow a chat: whatsapp-mcp allow chat <name>")
+			return nil
+		}
+	}
+	fmt.Fprintf(opts.Out, diskAccess, err)
+	return errors.New("WhatsApp database not readable")
+}
+
 func Match(all []whatsapp.Chat, query string) []whatsapp.Chat {
 	var exact, partial []whatsapp.Chat
 	for _, c := range all {
