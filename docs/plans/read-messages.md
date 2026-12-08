@@ -42,7 +42,7 @@ The server opens the database read-only and never writes to it. The WhatsApp app
 
 ## Limits
 
-- **macOS only.** It needs the WhatsApp Mac app, signed in and synced.
+- **macOS first.** It needs the WhatsApp Mac app, signed in and synced. Linux comes later. See [Later: Linux](#later-linux).
 - **Undocumented schema.** Tables such as `ZWAMESSAGE`, `ZWACHATSESSION`, and `ZWAMEDIAITEM` belong to WhatsApp and can change in any app update. Queries stay in one package so a fix is small.
 - **Only downloaded media.** An attachment exists on disk only after the app downloads it. Turn on auto-download in WhatsApp settings, or open the chat in the app first.
 - **Only synced history.** Messages older than what the Mac app synced are not available.
@@ -57,6 +57,17 @@ Deferred. The Mac app has no API. Options for a later stage:
 | `whatsapp://send?phone=…&text=…` link + AppleScript Enter | Simple. Needs an unlocked GUI session, takes focus, text only. |
 | [whatsmeow](https://github.com/tulir/whatsmeow) linked device | Full send, react, edit. Unofficial: against WhatsApp terms, small ban risk, stores a session that can act as you. |
 | WhatsApp Cloud API | Official. Needs a separate business number, cannot see your own chats. |
+
+## Later: Linux
+
+Deferred. WhatsApp has no official Linux app, so there is no local database to read. The macOS reader does not port. Options:
+
+| Option | Trade-off |
+|---|---|
+| [whatsmeow](https://github.com/tulir/whatsmeow) linked device | Keeps its own local store, so read works offline after sync. Unofficial: same risks as for sending. |
+| WhatsApp Web in a browser profile | Data is in IndexedDB, encrypted and undocumented. Fragile. |
+
+Keep the reader behind an interface (list chats, read messages, get attachment), so a Linux source can plug in later.
 
 ## Stack
 
