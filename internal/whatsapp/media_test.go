@@ -84,6 +84,9 @@ func TestResolveMedia(t *testing.T) {
 			t.Fatalf("%q: %v", local, err)
 		}
 	}
+	if _, err := ResolveMedia(filepath.Join(root, "missing"), "Media/a.jpg"); err == nil || errors.Is(err, ErrNotDownloaded) || !strings.Contains(err.Error(), "media folder") {
+		t.Fatalf("missing media folder: %v", err)
+	}
 	for _, local := range []string{"../secret.txt", "Media/../../secret.txt", filepath.Join(root, "secret.txt"), "Media/link.jpg", "Media/up/secret.txt"} {
 		if _, err := ResolveMedia(dir, local); err == nil || !strings.Contains(err.Error(), "outside the WhatsApp media folder") {
 			t.Fatalf("%q: %v", local, err)

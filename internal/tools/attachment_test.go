@@ -58,7 +58,10 @@ func TestLargeOrNonImageIsPathOnly(t *testing.T) {
 }
 
 func TestMissingFileIsNotDownloaded(t *testing.T) {
-	call, _, _ := connect(t, config.Config{Chats: []config.Chat{ali}})
+	call, _, db := connect(t, config.Config{Chats: []config.Chat{ali}})
+	if err := os.Mkdir(filepath.Join(filepath.Dir(db), "Message"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	res := call("get_attachment", map[string]any{"message_id": 5})
 	if !res.IsError || !strings.Contains(text(res), "has not downloaded") || !strings.Contains(text(res), "auto-download") {
 		t.Fatalf("res = %s", text(res))

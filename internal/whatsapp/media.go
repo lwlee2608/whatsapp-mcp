@@ -57,7 +57,7 @@ func ResolveMedia(mediaDir, local string) (string, error) {
 	}
 	base, err := filepath.EvalSymlinks(mediaDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", ErrNotDownloaded
+		return "", fmt.Errorf("WhatsApp media folder %s not found", mediaDir)
 	}
 	if err != nil {
 		return "", err
