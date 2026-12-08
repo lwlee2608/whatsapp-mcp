@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,7 +56,8 @@ func paths() (string, string, error) {
 		return "", "", err
 	}
 	if db := os.Getenv("WHATSAPP_MCP_DB"); db != "" {
-		return dir, db, nil
+		db, err := filepath.Abs(db)
+		return dir, db, err
 	}
 	db, err := whatsapp.DefaultPath()
 	return dir, db, err
