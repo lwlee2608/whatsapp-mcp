@@ -2,11 +2,13 @@ package whatsapp
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp/fixture"
 )
@@ -21,6 +23,33 @@ func TestMedia(t *testing.T) {
 		if _, err := db.Media(context.Background(), id); !errors.Is(err, ErrNoAttachment) {
 			t.Fatalf("%d: %v", id, err)
 		}
+	}
+}
+
+func TestContactAndLocationHaveNoFile(t *testing.T) {
+	file := fixture.Build(t)
+	w, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Exec(`INSERT INTO ZWAMEDIAITEM (Z_PK, ZMESSAGE) VALUES (10, 10), (11, 11);
+		INSERT INTO ZWAMESSAGE (Z_PK, ZMESSAGETYPE, ZCHATSESSION, ZMEDIAITEM) VALUES (10, 4, 1, 10), (11, 5, 1, 11)`); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(context.Background(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, id := range []int64{10, 11} {
+		if _, err := db.Media(context.Background(), id); !errors.Is(err, ErrNoAttachment) {
+			t.Fatalf("%d: %v", id, err)
+		}
+	}
+	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID}, time.Time{}, 10)
+	if err != nil || msgs[0].Attachment == nil || msgs[0].Attachment.Type != "contact" || msgs[1].Attachment.Type != "location" {
+		t.Fatalf("messages = %+v, %v", msgs, err)
 	}
 }
 

@@ -37,7 +37,7 @@ func (d *DB) Media(ctx context.Context, messageID int64) (Media, error) {
 		return m, err
 	}
 	typ, ok := mediaTypes[kind]
-	if !ok {
+	if !ok || typ == "contact" || typ == "location" {
 		return m, ErrNoAttachment
 	}
 	m.Type = typ
