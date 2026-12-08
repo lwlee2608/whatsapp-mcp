@@ -48,7 +48,7 @@ func TestDownloadedImageReturnsPathAndInline(t *testing.T) {
 func TestLargeOrNonImageIsPathOnly(t *testing.T) {
 	call, _, db := connect(t, config.Config{All: true})
 	media(t, db, "Media/"+fixture.GroupJID+"/a/b/IMG-1.jpg", append(png, make([]byte, maxImageBytes)...))
-	media(t, db, "Media/"+fixture.AliJID+"/c/d/report.pdf", []byte("%PDF-1.4"))
+	media(t, db, "Media/"+fixture.AliJID+"/c/d/3F2A9C.pdf", []byte("%PDF-1.4"))
 	for _, id := range []int{3, 5} {
 		res := call("get_attachment", map[string]any{"message_id": id})
 		if out := decode[GetAttachmentOutput](t, res); out.Inline || out.Path == "" || len(res.Content) != 1 {

@@ -26,6 +26,27 @@ func TestMedia(t *testing.T) {
 	}
 }
 
+func TestDocumentNotDownloadedKeepsName(t *testing.T) {
+	file := fixture.Build(t)
+	w, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if _, err := w.Exec(`UPDATE ZWAMEDIAITEM SET ZMEDIALOCALPATH = NULL WHERE Z_PK = 2`); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(context.Background(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID}, time.Time{}, 1)
+	if err != nil || len(msgs) != 1 || msgs[0].Text != "" || msgs[0].Attachment == nil || msgs[0].Attachment.FileName != "report.pdf" {
+		t.Fatalf("messages = %+v, %v", msgs, err)
+	}
+}
+
 func TestContactAndLocationHaveNoFile(t *testing.T) {
 	file := fixture.Build(t)
 	w, err := sql.Open("sqlite", file)

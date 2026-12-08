@@ -166,7 +166,10 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 			if local != "" {
 				name = path.Base(local)
 			}
-			if m.Text == "" && title != name {
+			switch {
+			case typ == "document" && title != "":
+				name = title
+			case m.Text == "" && title != name:
 				m.Text = title
 			}
 			m.Attachment = &Attachment{Type: typ, FileName: name, Size: size}
