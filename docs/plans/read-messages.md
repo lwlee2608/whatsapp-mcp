@@ -19,6 +19,7 @@
 - **Schema isolation** — all WhatsApp table and column knowledge stays in one package, so an app update needs a small fix. `agent`
 - **Tests** — run against a small fixture database built in tests that mirrors the WhatsApp tables, never the user's real data. The fixture can match a wrong guess of the schema, so the demo on the user's real database is the only proof that the queries fit. `agent`
 - **Phases** — 3; phases 2a and 2b run in parallel after phase 1.
+- **Build mode** — orchestrator; Opus workers and reviewers, default effort. Agent may push phase branches and merge phase PRs; the user merges the final PR.
 - **Release platforms** — darwin/amd64 and darwin/arm64 only; the launcher refuses Linux with a clear message. `agent`
 
 ## Progress
