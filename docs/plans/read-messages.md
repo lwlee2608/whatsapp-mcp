@@ -53,6 +53,9 @@ The user installs the plugin or runs `whatsapp-mcp setup`, and Claude Code has t
 ## Demo
 User runs steps: grant Full Disk Access to the terminal, run `whatsapp-mcp setup`, `allow chat <name>`, restart Claude Code, then ask the agent to summarize that chat and open its latest image.
 
+## Rollout (user, after merge to main)
+- Tag `v<plugin.json version>` on main right after merge, and confirm the release workflow publishes both darwin binaries and `checksums.txt`. Until that release exists, the plugin launcher gets a 404 and the server does not start. Bump the version, tag, and release together every time.
+
 ## Limits
 - **Only downloaded media.** An attachment exists on disk only after the app downloads it.
 - **Only synced history.** Messages older than what the Mac app synced are not available.
