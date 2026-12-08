@@ -23,7 +23,7 @@
 - **Release platforms** — darwin/amd64 and darwin/arm64 only; the launcher refuses Linux with a clear message. `agent`
 
 ## Progress
-Active: 2b · 6/10 tasks
+Active: demo · 10/10 tasks
 
 ### Phase 1 — Agent reads allowed chats
 The user allows chats from the CLI, and the agent lists them and reads their messages.
