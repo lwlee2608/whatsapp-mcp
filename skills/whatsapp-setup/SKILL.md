@@ -10,9 +10,9 @@ The launcher is `../../scripts/whatsapp-mcp`, relative to this skill directory. 
 Tell the user each step in plain words, and wait for the user where a step says so.
 
 1. Run `<launcher> status`. It is fast and changes nothing.
-   - The user only asked to check: report the result and stop. Offer setup when a line starts with "✗" or "!"; run it only after the user agrees.
+   - The user only asked to check: report the result and stop. Offer setup only for "✗ Database", and offer to allow a chat for "! No chats allowed"; act only after the user agrees.
    - "✗ Database": go to step 2.
-   - The database opens and only a chat is missing: go to step 3.
+   - "! No chats allowed", or the user wants another chat: go to step 3.
 2. Run `<launcher> setup --no-register`. `--no-register` is required: the plugin already registers the server.
    - It prints "✓ Database": go to step 3.
    - It prints Full Disk Access steps: relay them. The app to turn on is the one that runs Claude Code (the terminal, or the Claude app). Warn that Full Disk Access lets that app read every file on the disk. The user must quit and reopen that app, so this session ends: tell the user to run this skill again after the restart.
