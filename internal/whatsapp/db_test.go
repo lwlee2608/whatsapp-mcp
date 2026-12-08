@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,16 @@ func open(t *testing.T) *DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+func TestOpenRelativePath(t *testing.T) {
+	file := fixture.Build(t)
+	t.Chdir(filepath.Dir(file))
+	db, err := Open(context.Background(), filepath.Base(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
 }
 
 func TestChats(t *testing.T) {

@@ -62,6 +62,10 @@ func DefaultPath() (string, error) {
 }
 
 func Open(ctx context.Context, file string) (*DB, error) {
+	file, err := filepath.Abs(file)
+	if err != nil {
+		return nil, fmt.Errorf("open WhatsApp database: %w", err)
+	}
 	if _, err := os.Stat(file); err != nil {
 		return nil, fmt.Errorf("open WhatsApp database: %w", err)
 	}
