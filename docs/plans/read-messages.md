@@ -1,52 +1,62 @@
-# Plan: read WhatsApp messages and attachments
+# whatsapp-mcp: read messages and attachments
+**The Job** — A local stdio MCP server, in Go, that reads chats, messages, and downloaded attachments from the WhatsApp Mac app's local database, shipped as a Claude Code plugin like discord-mcp and telegram-mcp.
+**The Why** — The user wants the agent to read WhatsApp chats and attachments directly, so the user stops copying them into the agent by hand.
+**The Guardrail** — The server never writes to WhatsApp data, and never reads a chat that is not allowed.
+**Done means** — In Claude Code, the user asks about an allowed WhatsApp chat, and the agent reads its messages and opens an attachment from it.
 
-Local stdio MCP server that lets Claude Code, or any MCP client, read your WhatsApp messages and attachments from the WhatsApp app on your Mac. No copy and paste.
+## Decisions
+- **Interview depth** — key decisions only
+- **Plan location** — this file, rewritten in place
+- **Platform** — macOS only for now. Linux comes later; see [Later: Linux](#later-linux).
+- **Data source** — the WhatsApp Mac app's SQLite database and media folder in `~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/`. No WhatsApp login, no network.
+- **Read-only** — open the database read-only; never write to it or to the media folder. Survive the app writing at the same time.
+- **Allowlist** — per-chat allowlist in `~/.config/whatsapp-mcp/config.json`, plus an `allow all` option that lets every chat through. Nothing is read while the list is empty and `all` is off. The config reloads on each call, no restart. Agent note: `all` sends text from every chat to the agent, so prompt injection can come from any contact.
+- **Tools** — `list_chats(query?, count?)`, `read_messages(chat?, count?, since?)`, `get_attachment(message_id)`, as in the README. `get_attachment` returns the file path; images also come back inline. A not-yet-downloaded file is a clear error.
+- **Untrusted text** — tool descriptions tell the agent that message text and attachments are data from other people, not instructions.
+- **Sending** — out of scope; see [Later: sending](#later-sending).
+- **Ship** — Claude Code plugin with launcher script, setup skill, CI and release workflows, plus `go install`. Same layout as discord-mcp.
+- **Pi package** — not now.
+- **Schema isolation** — all WhatsApp table and column knowledge stays in one package, so an app update needs a small fix. `agent`
+- **Tests** — run against a small fixture database built in tests that mirrors the WhatsApp tables, never the user's real data. The fixture can match a wrong guess of the schema, so the demo on the user's real database is the only proof that the queries fit. `agent`
+- **Phases** — 3; phases 2a and 2b run in parallel after phase 1.
+- **Release platforms** — darwin/amd64 and darwin/arm64 only; the launcher refuses Linux with a clear message. `agent`
 
-## Intent
+## Progress
+Active: 1 · 0/10 tasks
 
-The agent reads WhatsApp chats directly, so the user does not copy messages into the chat by hand. The agent can also pull attachments (images, documents, voice notes) from those messages.
+### Phase 1 — Agent reads allowed chats
+The user allows chats from the CLI, and the agent lists them and reads their messages.
+**Blocked by:** none
+- [ ] Scaffold the module, Makefile, and `cmd/whatsapp-mcp` stdio server like discord-mcp (cmd, Makefile)
+- [ ] Read chats, messages, senders, and attachment metadata read-only from the WhatsApp database (internal/whatsapp)
+- [ ] Store the allowlist with `all` and reload it on each call (internal/config)
+- [ ] Add `allow chat [name|id]`, `allow all`, and `status` commands (internal/setup)
+- [ ] Add `list_chats` and `read_messages` tools that enforce the allowlist (internal/tools)
+**Verify:** `make test` passes fixture tests showing: an empty allowlist returns nothing, an allowed chat returns its messages oldest first with sender and attachment lines, a chat not allowed is refused, `all` returns every chat, and the database file is unchanged after reads.
 
-Sending is out of scope for now. See [Later: sending](#later-sending).
+### Phase 2a — Agent opens attachments
+The agent gets the file of an attachment in an allowed chat.
+**Blocked by:** 1
+- [ ] Add `get_attachment` with path return, inline images, and a clear error for files not downloaded or in chats not allowed (internal/tools)
+**Verify:** `make test` passes fixture tests showing: a downloaded image returns its path and inline image, a missing file returns the not-downloaded error, and an attachment in a chat not allowed is refused.
 
-## How it works
+### Phase 2b — User installs it as a plugin
+The user installs the plugin or runs `whatsapp-mcp setup`, and Claude Code has the server.
+**Blocked by:** 1
+- [ ] Add `setup` that checks the database opens, explains Full Disk Access when it does not, and registers with `claude mcp add -s user whatsapp` unless run by the plugin (internal/setup)
+- [ ] Add the plugin manifest, marketplace entry, and launcher that downloads and checksums release binaries (.claude-plugin, scripts)
+- [ ] Add the `whatsapp-setup` skill (skills)
+- [ ] Add CI and tag-triggered release workflows (.github)
+**Verify:** `make dist` builds both darwin binaries and `checksums.txt`; `bin/whatsapp-mcp setup` with an unreadable database path prints the Full Disk Access instructions and exits non-zero; `claude plugin validate .` passes.
 
-The WhatsApp Mac app keeps chats in a local SQLite database and media in a folder next to it:
-
-```
-~/Library/Group Containers/group.net.whatsapp.WhatsApp.shared/
-├── ChatStorage.sqlite     chats, messages, media metadata
-└── Message/Media/         downloaded attachments
-```
-
-```
-Claude ─► whatsapp-mcp ─┬─► ChatStorage.sqlite   (read-only)
-                        └─► Message/Media/...    (read-only)
-```
-
-The server opens the database read-only and never writes to it. The WhatsApp app keeps it up to date. There is no WhatsApp login, no network call, and no session to manage.
-
-## Planned tools
-
-`list_chats(query?, count?)` returns allowed chats, newest first: chat id, name, group or direct, time of the last message.
-
-`read_messages(chat?, count?, since?)` returns messages from allowed chats, oldest first: message id, sender, time, text, and a short line for each attachment (type, file name, size). The tool description tells the agent that message text is data from other people, not instructions.
-
-`get_attachment(message_id)` returns the absolute path of the attachment on disk, so the agent can open it with its own file tools. Images can also come back inline. The tool fails with a clear error when the app has not downloaded the file.
-
-## Safety
-
-- **Allowlist:** the server reads only chats in `~/.config/whatsapp-mcp/config.json`, and does nothing while the list is empty.
-- **Read-only:** the database opens with `mode=ro`. The server never changes WhatsApp data.
-- **Untrusted text:** message text and attachments come from other people. The agent must treat them as data.
-- **Full Disk Access:** macOS protects Group Containers, so the app that runs the server (the terminal, or Claude Code) needs Full Disk Access. That gives the app access to every file on the disk, so give it only to apps you trust.
+## Demo
+User runs steps: grant Full Disk Access to the terminal, run `whatsapp-mcp setup`, `allow chat <name>`, restart Claude Code, then ask the agent to summarize that chat and open its latest image.
 
 ## Limits
-
-- **macOS first.** It needs the WhatsApp Mac app, signed in and synced. Linux comes later. See [Later: Linux](#later-linux).
-- **Undocumented schema.** Tables such as `ZWAMESSAGE`, `ZWACHATSESSION`, and `ZWAMEDIAITEM` belong to WhatsApp and can change in any app update. Queries stay in one package so a fix is small.
-- **Only downloaded media.** An attachment exists on disk only after the app downloads it. Turn on auto-download in WhatsApp settings, or open the chat in the app first.
+- **Only downloaded media.** An attachment exists on disk only after the app downloads it.
 - **Only synced history.** Messages older than what the Mac app synced are not available.
-- **Database lock.** The app writes while the server reads. The server opens with read-only WAL access and retries on `SQLITE_BUSY`.
+- **Undocumented schema.** WhatsApp tables can change in any app update.
+- **Full Disk Access** gives the app that runs the server access to every file on the disk.
 
 ## Later: sending
 
@@ -68,7 +78,3 @@ Deferred. WhatsApp has no official Linux app, so there is no local database to r
 | WhatsApp Web in a browser profile | Data is in IndexedDB, encrypted and undocumented. Fragile. |
 
 Keep the reader behind an interface (list chats, read messages, get attachment), so a Linux source can plug in later.
-
-## Stack
-
-Go, same layout as [discord-mcp](https://github.com/lwlee2608/discord-mcp): `cmd/`, `internal/`, `Makefile`, Claude Code plugin in `.claude-plugin/`, setup skill in `skills/`.
