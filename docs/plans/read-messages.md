@@ -23,16 +23,16 @@
 - **Release platforms** — darwin/amd64 and darwin/arm64 only; the launcher refuses Linux with a clear message. `agent`
 
 ## Progress
-Active: 1 · 0/10 tasks
+Active: 1 · 5/10 tasks
 
 ### Phase 1 — Agent reads allowed chats
 The user allows chats from the CLI, and the agent lists them and reads their messages.
 **Blocked by:** none
-- [ ] Scaffold the module, Makefile, and `cmd/whatsapp-mcp` stdio server like discord-mcp (cmd, Makefile)
-- [ ] Read chats, messages, senders, and attachment metadata read-only from the WhatsApp database (internal/whatsapp)
-- [ ] Store the allowlist with `all` and reload it on each call (internal/config)
-- [ ] Add `allow chat [name|id]`, `allow all`, and `status` commands (internal/setup)
-- [ ] Add `list_chats` and `read_messages` tools that enforce the allowlist (internal/tools)
+- [x] Scaffold the module, Makefile, and `cmd/whatsapp-mcp` stdio server like discord-mcp (cmd, Makefile)
+- [x] Read chats, messages, senders, and attachment metadata read-only from the WhatsApp database (internal/whatsapp)
+- [x] Store the allowlist with `all` and reload it on each call (internal/config)
+- [x] Add `allow chat [name|id]`, `allow all`, and `status` commands (internal/setup)
+- [x] Add `list_chats` and `read_messages` tools that enforce the allowlist (internal/tools)
 **Verify:** `make test` passes fixture tests showing: an empty allowlist returns nothing, an allowed chat returns its messages oldest first with sender and attachment lines, a chat not allowed is refused, `all` returns every chat, and the database file is unchanged after reads.
 
 ### Phase 2a — Agent opens attachments

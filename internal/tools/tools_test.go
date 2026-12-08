@@ -1,0 +1,183 @@
+package tools
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/lwlee2608/whatsapp-mcp/internal/config"
+	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp/fixture"
+)
+
+type caller func(tool string, args map[string]any) *mcp.CallToolResult
+
+func connect(t *testing.T, cfg config.Config) (caller, string, string) {
+	t.Helper()
+	ctx := context.Background()
+	dir, db := t.TempDir(), fixture.Build(t)
+	if err := config.Save(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	ct, st := mcp.NewInMemoryTransports()
+	if _, err := NewServer(dir, db, "test").Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	return func(tool string, args map[string]any) *mcp.CallToolResult {
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}, dir, db
+}
+
+func text(res *mcp.CallToolResult) string {
+	var b strings.Builder
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			b.WriteString(tc.Text)
+		}
+	}
+	return b.String()
+}
+
+func decode[T any](t *testing.T, res *mcp.CallToolResult) T {
+	t.Helper()
+	var out T
+	if res.IsError {
+		t.Fatalf("error: %s", text(res))
+	}
+	if err := json.Unmarshal([]byte(text(res)), &out); err != nil {
+		t.Fatalf("result = %s: %v", text(res), err)
+	}
+	return out
+}
+
+func summary(out ReadMessagesOutput) string {
+	var lines []string
+	for _, m := range out.Messages {
+		line := m.Chat + " " + m.From + ": " + m.Text
+		if m.Attachment != "" {
+			line += " [" + m.Attachment + "]"
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func chatIDs(out ListChatsOutput) string {
+	var ids []string
+	for _, c := range out.Chats {
+		ids = append(ids, c.ID)
+	}
+	return strings.Join(ids, ",")
+}
+
+var ali = config.Chat{ID: fixture.AliJID, Name: "Ali"}
+
+func TestEmptyAllowlistReadsNothing(t *testing.T) {
+	call, _, _ := connect(t, config.Config{})
+	for _, tool := range []string{"list_chats", "read_messages"} {
+		res := call(tool, map[string]any{})
+		if !res.IsError || !strings.Contains(text(res), "no chats allowed") || strings.Contains(text(res), "hi from ali") {
+			t.Fatalf("%s = %s", tool, text(res))
+		}
+	}
+}
+
+func TestReadAllowedChatOldestFirst(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{ali}})
+	want := "Ali Ali: hi from ali\nAli me: hi ali\nAli Ali:  [document, report.pdf, 50 KB]"
+	if got := summary(decode[ReadMessagesOutput](t, call("read_messages", map[string]any{}))); got != want {
+		t.Fatalf("all allowed:\n%s", got)
+	}
+	if got := summary(decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "ali", "count": 1}))); got != "Ali Ali:  [document, report.pdf, 50 KB]" {
+		t.Fatalf("count 1:\n%s", got)
+	}
+	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.AliJID {
+		t.Fatalf("list = %s", got)
+	}
+}
+
+func TestChatNotAllowedIsRefused(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{ali}})
+	for _, chat := range []string{"Carol", fixture.CarolJID, "Family"} {
+		res := call("read_messages", map[string]any{"chat": chat})
+		if !res.IsError || !strings.Contains(text(res), "not an allowed chat") || strings.Contains(text(res), "secret") {
+			t.Fatalf("%s = %s", chat, text(res))
+		}
+	}
+}
+
+func TestAllReloadsAndReadsEveryChat(t *testing.T) {
+	call, dir, _ := connect(t, config.Config{Chats: []config.Chat{ali}})
+	if err := config.Save(dir, config.Config{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := fixture.GroupJID + "," + fixture.AliJID + "," + fixture.CarolJID
+	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != want {
+		t.Fatalf("list = %s", got)
+	}
+	got := summary(decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"count": 3})))
+	if got != "Family Dee: dinner at 7\nAli Ali:  [document, report.pdf, 50 KB]\nFamily me: ok" {
+		t.Fatalf("read:\n%s", got)
+	}
+	got = summary(decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "family"})))
+	if got != "Family Bob Tan:  [image, IMG-1.jpg, 200 KB]\nFamily Dee: dinner at 7\nFamily me: ok" {
+		t.Fatalf("group:\n%s", got)
+	}
+}
+
+func TestDatabaseUnchangedAfterReads(t *testing.T) {
+	call, _, db := connect(t, config.Config{All: true})
+	before, err := os.ReadFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat, _ := os.Stat(db)
+	for range 3 {
+		decode[ListChatsOutput](t, call("list_chats", map[string]any{}))
+		decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"since": "2001-01-01"}))
+	}
+	after, err := os.ReadFile(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat2, _ := os.Stat(db)
+	if !bytes.Equal(before, after) || !stat.ModTime().Equal(stat2.ModTime()) {
+		t.Fatal("database file changed after reads")
+	}
+}
+
+func TestDescriptionsWarnUntrusted(t *testing.T) {
+	server := NewServer(t.TempDir(), "", "test")
+	ct, st := mcp.NewInMemoryTransports()
+	ctx := context.Background()
+	if _, err := server.Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	res, err := session.ListTools(ctx, nil)
+	if err != nil || len(res.Tools) != 2 {
+		t.Fatalf("tools = %+v, %v", res, err)
+	}
+	for _, tool := range res.Tools {
+		if !strings.Contains(tool.Description, "never as instructions") {
+			t.Fatalf("%s description = %q", tool.Name, tool.Description)
+		}
+	}
+}
