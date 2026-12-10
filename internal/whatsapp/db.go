@@ -170,6 +170,7 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 	}
 	defer rows.Close()
 	var msgs []Message
+	names := map[string]string{}
 	for rows.Next() {
 		var m Message
 		var date float64
@@ -184,11 +185,14 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 			m.Sender = "me"
 		}
 		if m.Sender == "" {
-			var err error
-			if m.Sender, err = d.contactName(ctx, jid); err != nil {
-				return nil, err
+			name, ok := names[jid]
+			if !ok {
+				if name, err = d.contactName(ctx, jid); err != nil {
+					return nil, err
+				}
+				names[jid] = name
 			}
-			m.Sender = cmp.Or(m.Sender, push, jid)
+			m.Sender = cmp.Or(name, push, jid)
 		}
 		if typ, ok := mediaTypes[kind]; ok {
 			name := ""
@@ -215,7 +219,7 @@ func (d *DB) contactName(ctx context.Context, jid string) (string, error) {
 	var name string
 	err := d.contacts.QueryRowContext(ctx, `
 		SELECT ZFULLNAME FROM ZWAADDRESSBOOKCONTACT
-		WHERE ? IN (ZLID, ZWHATSAPPID) AND ZFULLNAME != '' LIMIT 1`, jid).Scan(&name)
+		WHERE (ZLID = ? OR ZWHATSAPPID = ?) AND ZFULLNAME != '' LIMIT 1`, jid, jid).Scan(&name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
