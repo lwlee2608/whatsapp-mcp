@@ -12,7 +12,7 @@ import (
 	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp/fixture"
 )
 
-var mac = Host{OS: "darwin", App: "Ghostty"}
+var mac = Host{App: "Ghostty"}
 
 func denied(t *testing.T) string {
 	t.Helper()

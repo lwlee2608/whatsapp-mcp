@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"runtime"
 	"strings"
 	"text/template"
 
@@ -31,12 +30,11 @@ var appNames = map[string]string{
 }
 
 type Host struct {
-	OS  string
 	App string
 }
 
 func CurrentHost() Host {
-	return Host{OS: runtime.GOOS, App: appNames[os.Getenv("__CFBundleIdentifier")]}
+	return Host{App: appNames[os.Getenv("__CFBundleIdentifier")]}
 }
 
 func render(name string, h Host) string {
