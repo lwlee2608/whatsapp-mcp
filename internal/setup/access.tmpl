@@ -19,11 +19,11 @@ whatsapp-mcp reads the user's WhatsApp messages from the chats the user allows. 
 {{- end -}}
 
 {{- define "blocked" -}}
-whatsapp-mcp cannot open the WhatsApp database, so its tools fail. Before calling them, tell the user these steps:
+whatsapp-mcp could not open the WhatsApp database when it started. If a tool still fails to open it, tell the user these steps:
 {{template "steps" .}}
 {{- end -}}
 
 {{- define "absent" -}}
-whatsapp-mcp cannot find the WhatsApp database, so its tools fail. Before calling them, tell the user:
+whatsapp-mcp could not find the WhatsApp database when it started. If a tool still fails to find it, tell the user:
 {{template "missing" .}}
 {{- end -}}
