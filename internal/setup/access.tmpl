@@ -1,0 +1,36 @@
+{{- define "steps" -}}
+{{- $app := or .App "your terminal app" -}}
+{{- if eq .OS "darwin"}}  macOS blocks the WhatsApp data folder until {{$app}} has Full Disk Access.
+  1. Install the WhatsApp Mac app, sign in, and let it sync.
+  2. Open System Settings > Privacy & Security > Full Disk Access.
+  3. Turn on {{$app}}{{if not .App}}, or the Claude app if Claude Code runs there{{end}}. WhatsApp itself does not need it. Use + to add the app if it is not listed.
+  4. Quit {{$app}} with Cmd+Q and reopen it. Closing its windows is not enough.
+  Full Disk Access lets {{$app}} read every file on the disk, so give it only to apps you trust.
+{{- else}}  whatsapp-mcp reads the database of the WhatsApp Mac app, so it runs on macOS only.
+{{- end -}}
+{{- end -}}
+
+{{- define "missing"}}  The WhatsApp database is not there. Install the WhatsApp Mac app, sign in, and let it sync. Full Disk Access does not help until then.
+{{- end -}}
+
+{{- define "hint" -}}
+{{- if eq .OS "darwin" -}}
+turn on Full Disk Access for {{or .App "your terminal app"}} (not WhatsApp) in System Settings > Privacy & Security, then quit and reopen it
+{{- else -}}
+whatsapp-mcp runs on macOS only
+{{- end -}}
+{{- end -}}
+
+{{- define "ok" -}}
+whatsapp-mcp reads the user's WhatsApp messages from the chats the user allows. If a tool says no chats are allowed, the user runs `whatsapp-mcp allow chat <name>`.
+{{- end -}}
+
+{{- define "blocked" -}}
+whatsapp-mcp cannot open the WhatsApp database, so its tools fail. Before calling them, tell the user these steps:
+{{template "steps" .}}
+{{- end -}}
+
+{{- define "absent" -}}
+whatsapp-mcp cannot find the WhatsApp database, so its tools fail. Before calling them, tell the user:
+{{template "missing" .}}
+{{- end -}}

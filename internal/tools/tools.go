@@ -71,8 +71,10 @@ type GetAttachmentOutput struct {
 	Inline bool   `json:"inline_image,omitempty"`
 }
 
-func NewServer(configDir, dbPath, version string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "whatsapp-mcp", Version: version}, nil)
+func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "whatsapp-mcp", Version: version}, &mcp.ServerOptions{
+		Instructions: setup.Instructions(context.Background(), dbPath, host),
+	})
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_chats",
