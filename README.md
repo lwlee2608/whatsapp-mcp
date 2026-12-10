@@ -7,7 +7,7 @@ The server only reads. It does not send, react, or change WhatsApp data.
 ## Requirements
 
 - macOS with the WhatsApp Mac app, signed in and synced.
-- Full Disk Access for the app that runs the server (your terminal, or Claude Code): System Settings → Privacy & Security → Full Disk Access. macOS blocks the WhatsApp data folder without it.
+- Full Disk Access for the app that runs Claude Code (your terminal, or the Claude app), not for WhatsApp: System Settings → Privacy & Security → Full Disk Access. Quit and reopen that app after. macOS blocks the WhatsApp data folder without it.
 
 ## Install
 

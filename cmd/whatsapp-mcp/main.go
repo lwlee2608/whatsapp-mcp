@@ -70,7 +70,7 @@ func serve() {
 		slog.Error("paths", "error", err)
 		os.Exit(1)
 	}
-	if err := tools.NewServer(dir, db, AppVersion).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+	if err := tools.NewServer(dir, db, AppVersion, setup.CurrentHost()).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		slog.Error("server stopped", "error", err)
 		os.Exit(1)
 	}
@@ -79,7 +79,7 @@ func serve() {
 func run(query string, cmd func(context.Context, setup.Options) error) {
 	dir, db, err := paths()
 	if err == nil {
-		err = cmd(context.Background(), setup.Options{ConfigDir: dir, DBPath: db, Out: os.Stdout, Query: query})
+		err = cmd(context.Background(), setup.Options{ConfigDir: dir, DBPath: db, Out: os.Stdout, Query: query, Host: setup.CurrentHost()})
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "✗", err)

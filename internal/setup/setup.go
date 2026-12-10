@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 
 	"github.com/lwlee2608/whatsapp-mcp/internal/config"
@@ -16,24 +17,20 @@ type Options struct {
 	DBPath    string
 	Out       io.Writer
 	Query     string
+	Host      Host
 }
 
-func chats(ctx context.Context, dbPath string) ([]whatsapp.Chat, error) {
-	db, err := whatsapp.Open(ctx, dbPath)
+func chats(ctx context.Context, opts Options) ([]whatsapp.Chat, error) {
+	db, err := whatsapp.Open(ctx, opts.DBPath)
 	if err != nil {
-		return nil, fmt.Errorf("%w; give the terminal Full Disk Access in System Settings, Privacy & Security", err)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w; install the WhatsApp Mac app, sign in, and let it sync", err)
+		}
+		return nil, fmt.Errorf("%w; %s", err, render("hint", opts.Host))
 	}
 	defer db.Close()
 	return db.Chats(ctx)
 }
-
-const diskAccess = `✗ Cannot open the WhatsApp database: %v
-  1. Install the WhatsApp Mac app, sign in, and let it sync.
-  2. Open System Settings > Privacy & Security > Full Disk Access.
-  3. Turn on the app that runs whatsapp-mcp: your terminal, or Claude Code. Use + to add it if it is not listed.
-  4. Quit and reopen that app, then run whatsapp-mcp setup again.
-  Full Disk Access lets the app read every file on the disk, so give it only to apps you trust.
-`
 
 func Run(ctx context.Context, opts Options) error {
 	db, err := whatsapp.Open(ctx, opts.DBPath)
@@ -46,7 +43,7 @@ func Run(ctx context.Context, opts Options) error {
 			return nil
 		}
 	}
-	fmt.Fprintf(opts.Out, diskAccess, err)
+	fmt.Fprintf(opts.Out, "✗ Cannot open the WhatsApp database: %v\n%s\n", err, fix(err, opts.Host))
 	return errors.New("WhatsApp database not readable")
 }
 
@@ -74,7 +71,7 @@ func kind(c whatsapp.Chat) string {
 }
 
 func AllowChat(ctx context.Context, opts Options) error {
-	all, err := chats(ctx, opts.DBPath)
+	all, err := chats(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -132,7 +129,7 @@ func Status(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	all, err := chats(ctx, opts.DBPath)
+	all, err := chats(ctx, opts)
 	if err != nil {
 		fmt.Fprintf(opts.Out, "✗ Database: %v\n", err)
 	} else {

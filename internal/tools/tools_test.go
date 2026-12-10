@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lwlee2608/whatsapp-mcp/internal/config"
+	"github.com/lwlee2608/whatsapp-mcp/internal/setup"
 	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp/fixture"
 )
 
@@ -24,7 +25,7 @@ func connect(t *testing.T, cfg config.Config) (caller, string, string) {
 		t.Fatal(err)
 	}
 	ct, st := mcp.NewInMemoryTransports()
-	if _, err := NewServer(dir, db, "test").Connect(ctx, st, nil); err != nil {
+	if _, err := NewServer(dir, db, "test", setup.Host{}).Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
@@ -160,7 +161,7 @@ func TestDatabaseUnchangedAfterReads(t *testing.T) {
 }
 
 func TestDescriptionsWarnUntrusted(t *testing.T) {
-	server := NewServer(t.TempDir(), "", "test")
+	server := NewServer(t.TempDir(), "", "test", setup.Host{})
 	ct, st := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, st, nil); err != nil {
