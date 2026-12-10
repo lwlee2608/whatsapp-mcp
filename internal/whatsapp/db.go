@@ -1,9 +1,12 @@
 package whatsapp
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path"
@@ -51,7 +54,7 @@ type Message struct {
 	Attachment *Attachment
 }
 
-type DB struct{ db *sql.DB }
+type DB struct{ db, contacts *sql.DB }
 
 func DefaultPath() (string, error) {
 	home, err := os.UserHomeDir()
@@ -66,8 +69,21 @@ func Open(ctx context.Context, file string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open WhatsApp database: %w", err)
 	}
-	if _, err := os.Stat(file); err != nil {
+	db, err := openReadOnly(ctx, file)
+	if err != nil {
 		return nil, fmt.Errorf("open WhatsApp database: %w", err)
+	}
+	contacts, err := openReadOnly(ctx, filepath.Join(filepath.Dir(file), "ContactsV2.sqlite"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		_ = db.Close()
+		return nil, fmt.Errorf("open WhatsApp contacts: %w", err)
+	}
+	return &DB{db, contacts}, nil
+}
+
+func openReadOnly(ctx context.Context, file string) (*sql.DB, error) {
+	if _, err := os.Stat(file); err != nil {
+		return nil, err
 	}
 	q := url.Values{}
 	q.Set("mode", "ro")
@@ -79,12 +95,17 @@ func Open(ctx context.Context, file string) (*DB, error) {
 	}
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("open WhatsApp database: %w", err)
+		return nil, err
 	}
-	return &DB{db}, nil
+	return db, nil
 }
 
-func (d *DB) Close() error { return d.db.Close() }
+func (d *DB) Close() error {
+	if d.contacts != nil {
+		_ = d.contacts.Close()
+	}
+	return d.db.Close()
+}
 
 func (d *DB) Chats(ctx context.Context) ([]Chat, error) {
 	rows, err := d.db.QueryContext(ctx, `
@@ -131,8 +152,9 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 	rows, err := d.db.QueryContext(ctx, `
 		SELECT * FROM (
 			SELECT m.Z_PK, s.ZCONTACTJID, COALESCE(s.ZPARTNERNAME, s.ZCONTACTJID), COALESCE(m.ZISFROMME, 0),
-				COALESCE(gm.ZCONTACTNAME, gm.ZFIRSTNAME,
-					CASE WHEN s.ZSESSIONTYPE = 0 THEN s.ZPARTNERNAME END, (SELECT ZPUSHNAME FROM ZWAPROFILEPUSHNAME WHERE ZJID = COALESCE(gm.ZMEMBERJID, m.ZFROMJID) LIMIT 1), gm.ZMEMBERJID, m.ZFROMJID, ''),
+				COALESCE(NULLIF(gm.ZCONTACTNAME, ''), CASE WHEN s.ZSESSIONTYPE = 0 THEN s.ZPARTNERNAME END, ''),
+				COALESCE((SELECT ZPUSHNAME FROM ZWAPROFILEPUSHNAME WHERE ZJID = COALESCE(gm.ZMEMBERJID, m.ZFROMJID) LIMIT 1), ''),
+				COALESCE(gm.ZMEMBERJID, m.ZFROMJID, ''),
 				COALESCE(m.ZMESSAGEDATE, 0), COALESCE(m.ZTEXT, ''), COALESCE(m.ZMESSAGETYPE, 0),
 				COALESCE(mi.ZTITLE, ''), COALESCE(mi.ZMEDIALOCALPATH, ''), COALESCE(mi.ZFILESIZE, 0)
 			FROM ZWAMESSAGE m
@@ -142,7 +164,7 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 			WHERE COALESCE(m.ZMESSAGETYPE, 0) != ? AND s.ZCONTACTJID IN (?`+strings.Repeat(", ?", len(chatIDs)-1)+`)`+where+`
 			ORDER BY m.ZMESSAGEDATE DESC, m.Z_PK DESC
 			LIMIT ?
-		) ORDER BY 6, 1`, args...)
+		) ORDER BY 8, 1`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,14 +174,21 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 		var m Message
 		var date float64
 		var kind int
-		var title, local string
+		var push, jid, title, local string
 		var size int64
-		if err := rows.Scan(&m.ID, &m.ChatID, &m.Chat, &m.FromMe, &m.Sender, &date, &m.Text, &kind, &title, &local, &size); err != nil {
+		if err := rows.Scan(&m.ID, &m.ChatID, &m.Chat, &m.FromMe, &m.Sender, &push, &jid, &date, &m.Text, &kind, &title, &local, &size); err != nil {
 			return nil, err
 		}
 		m.Time = appleTime(date)
 		if m.FromMe {
 			m.Sender = "me"
+		}
+		if m.Sender == "" {
+			var err error
+			if m.Sender, err = d.contactName(ctx, jid); err != nil {
+				return nil, err
+			}
+			m.Sender = cmp.Or(m.Sender, push, jid)
 		}
 		if typ, ok := mediaTypes[kind]; ok {
 			name := ""
@@ -177,6 +206,20 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 		msgs = append(msgs, m)
 	}
 	return msgs, rows.Err()
+}
+
+func (d *DB) contactName(ctx context.Context, jid string) (string, error) {
+	if d.contacts == nil || jid == "" {
+		return "", nil
+	}
+	var name string
+	err := d.contacts.QueryRowContext(ctx, `
+		SELECT ZFULLNAME FROM ZWAADDRESSBOOKCONTACT
+		WHERE ? IN (ZLID, ZWHATSAPPID) AND ZFULLNAME != '' LIMIT 1`, jid).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
 }
 
 func appleTime(sec float64) time.Time {

@@ -51,7 +51,7 @@ func TestChats(t *testing.T) {
 
 func TestMessages(t *testing.T) {
 	db := open(t)
-	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID, fixture.GroupJID}, time.Time{}, 4)
+	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID, fixture.GroupJID}, time.Time{}, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +65,7 @@ func TestMessages(t *testing.T) {
 	}
 	want := []string{
 		`3 Family Bob Tan "beach day" [image IMG-1.jpg 204800]`,
+		`20 Family Sid "see map"`,
 		`4 Family Dee "dinner at 7"`,
 		`5 Ali Ali "" [document report.pdf 51200]`,
 		`7 Family me "ok"`,

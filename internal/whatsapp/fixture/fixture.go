@@ -13,6 +13,7 @@ const (
 	BobJID   = "6592220000@s.whatsapp.net"
 	GroupJID = "120363000000000001@g.us"
 	CarolJID = "6593330000@s.whatsapp.net"
+	SidJID   = "217746300000001@lid"
 )
 
 const schema = `
@@ -34,8 +35,9 @@ INSERT INTO ZWACHATSESSION (Z_PK, ZSESSIONTYPE, ZCONTACTJID, ZPARTNERNAME, ZLAST
 	(2, 1, '` + GroupJID + `', 'Family', 806925960),
 	(3, 0, '` + CarolJID + `', 'Carol', 806925700),
 	(4, 3, 'status@broadcast', NULL, 806926000);
-INSERT INTO ZWAGROUPMEMBER (Z_PK, ZCHATSESSION, ZMEMBERJID, ZCONTACTNAME) VALUES (1, 2, '` + BobJID + `', 'Bob Tan'), (2, 2, '6594440000@s.whatsapp.net', NULL);
-INSERT INTO ZWAPROFILEPUSHNAME (Z_PK, ZJID, ZPUSHNAME) VALUES (1, '6594440000@s.whatsapp.net', 'Dee'), (2, '` + AliJID + `', 'Ali Profile'), (3, '6594440000@s.whatsapp.net', 'Dee');
+INSERT INTO ZWAGROUPMEMBER (Z_PK, ZCHATSESSION, ZMEMBERJID, ZCONTACTNAME) VALUES (1, 2, '` + BobJID + `', 'Bob Tan'), (2, 2, '6594440000@s.whatsapp.net', ''), (3, 2, '` + SidJID + `', '');
+UPDATE ZWAGROUPMEMBER SET ZFIRSTNAME = '+IAE=';
+INSERT INTO ZWAPROFILEPUSHNAME (Z_PK, ZJID, ZPUSHNAME) VALUES (1, '6594440000@s.whatsapp.net', 'Dee'), (2, '` + AliJID + `', 'Ali Profile'), (3, '6594440000@s.whatsapp.net', 'Dee'), (4, '` + SidJID + `', 'sid push');
 INSERT INTO ZWAMEDIAITEM (Z_PK, ZMESSAGE, ZFILESIZE, ZMEDIALOCALPATH, ZTITLE) VALUES
 	(1, 3, 204800, 'Media/` + GroupJID + `/a/b/IMG-1.jpg', 'beach day'),
 	(2, 5, 51200, 'Media/` + AliJID + `/c/d/3F2A9C.pdf', 'report.pdf');
@@ -48,20 +50,38 @@ INSERT INTO ZWAMESSAGE (Z_PK, ZISFROMME, ZMESSAGETYPE, ZCHATSESSION, ZGROUPMEMBE
 	(6, 0, 6, 2, NULL, NULL, 806925950, '` + GroupJID + `', NULL),
 	(7, 1, 0, 2, NULL, NULL, 806925960, NULL, 'ok'),
 	(8, 0, 0, 3, NULL, NULL, 806925700, '` + CarolJID + `', 'carol secret'),
-	(9, 0, 0, 4, NULL, NULL, 806926000, '` + CarolJID + `', 'status post');
+	(9, 0, 0, 4, NULL, NULL, 806926000, '` + CarolJID + `', 'status post'),
+	(20, 0, 0, 2, 3, NULL, 806925750, '` + GroupJID + `', 'see map');
+PRAGMA wal_checkpoint(TRUNCATE);
+`
+
+const contacts = `
+PRAGMA journal_mode=WAL;
+CREATE TABLE ZWAADDRESSBOOKCONTACT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZFULLNAME VARCHAR,
+	ZGIVENNAME VARCHAR, ZLID VARCHAR, ZPHONENUMBER VARCHAR, ZWHATSAPPID VARCHAR);
+INSERT INTO ZWAADDRESSBOOKCONTACT (Z_PK, ZFULLNAME, ZLID, ZWHATSAPPID) VALUES
+	(1, 'Sid', '` + SidJID + `', NULL),
+	(2, NULL, NULL, '6594440000@s.whatsapp.net');
 PRAGMA wal_checkpoint(TRUNCATE);
 `
 
 func Build(t testing.TB) string {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "ChatStorage.sqlite")
+	dir := t.TempDir()
+	create(t, filepath.Join(dir, "ContactsV2.sqlite"), contacts)
+	file := filepath.Join(dir, "ChatStorage.sqlite")
+	create(t, file, schema)
+	return file
+}
+
+func create(t testing.TB, file, script string) {
+	t.Helper()
 	db, err := sql.Open("sqlite", file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(script); err != nil {
 		t.Fatal(err)
 	}
-	return file
 }
