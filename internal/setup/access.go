@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"text/template"
+
+	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp"
 )
 
 //go:embed access.tmpl
@@ -46,7 +48,10 @@ func render(name string, h Host) string {
 }
 
 func Instructions(ctx context.Context, dbPath string, h Host) string {
-	_, err := chats(ctx, Options{DBPath: dbPath, Host: h})
+	db, err := whatsapp.Open(ctx, dbPath)
+	if err == nil {
+		db.Close()
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return render("absent", h)
