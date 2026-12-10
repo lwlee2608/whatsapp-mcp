@@ -15,7 +15,7 @@ turn on Full Disk Access for {{or .App "your terminal app"}} (not WhatsApp) in S
 {{- end -}}
 
 {{- define "ok" -}}
-whatsapp-mcp reads the user's WhatsApp messages from the chats the user allows. If a tool says no chats are allowed, the user runs `whatsapp-mcp allow chat <name>`.
+whatsapp-mcp reads the user's WhatsApp messages from the chats the user allows. If a tool says no chats are allowed, use the whatsapp-setup skill, or have the user run `whatsapp-mcp allow chat <name>` if they installed it with Go.
 {{- end -}}
 
 {{- define "blocked" -}}
