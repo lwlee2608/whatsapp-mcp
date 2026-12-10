@@ -34,11 +34,7 @@ type Host struct {
 }
 
 func CurrentHost() Host {
-	id := os.Getenv("__CFBundleIdentifier")
-	if name, ok := appNames[id]; ok {
-		id = name
-	}
-	return Host{OS: runtime.GOOS, App: id}
+	return Host{OS: runtime.GOOS, App: appNames[os.Getenv("__CFBundleIdentifier")]}
 }
 
 func render(name string, h Host) string {

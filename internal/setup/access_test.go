@@ -30,3 +30,14 @@ func TestInstructions(t *testing.T) {
 		}
 	}
 }
+
+func TestCurrentHost(t *testing.T) {
+	t.Setenv("__CFBundleIdentifier", "com.mitchellh.ghostty")
+	if got := CurrentHost().App; got != "Ghostty" {
+		t.Errorf("known app = %q", got)
+	}
+	t.Setenv("__CFBundleIdentifier", "dev.zed.Zed")
+	if got := CurrentHost().App; got != "" {
+		t.Errorf("unknown app = %q", got)
+	}
+}
