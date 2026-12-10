@@ -4,9 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
 	"path"
@@ -73,11 +71,7 @@ func Open(ctx context.Context, file string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open WhatsApp database: %w", err)
 	}
-	contacts, err := openReadOnly(ctx, filepath.Join(filepath.Dir(file), "ContactsV2.sqlite"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		_ = db.Close()
-		return nil, fmt.Errorf("open WhatsApp contacts: %w", err)
-	}
+	contacts, _ := openReadOnly(ctx, filepath.Join(filepath.Dir(file), "ContactsV2.sqlite"))
 	return &DB{db, contacts}, nil
 }
 
@@ -187,9 +181,7 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 		if m.Sender == "" {
 			name, ok := names[jid]
 			if !ok {
-				if name, err = d.contactName(ctx, jid); err != nil {
-					return nil, err
-				}
+				name = d.contactName(ctx, jid)
 				names[jid] = name
 			}
 			m.Sender = cmp.Or(name, push, jid)
@@ -212,18 +204,15 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 	return msgs, rows.Err()
 }
 
-func (d *DB) contactName(ctx context.Context, jid string) (string, error) {
+func (d *DB) contactName(ctx context.Context, jid string) string {
 	if d.contacts == nil || jid == "" {
-		return "", nil
+		return ""
 	}
 	var name string
-	err := d.contacts.QueryRowContext(ctx, `
+	_ = d.contacts.QueryRowContext(ctx, `
 		SELECT ZFULLNAME FROM ZWAADDRESSBOOKCONTACT
 		WHERE (ZLID = ? OR ZWHATSAPPID = ?) AND ZFULLNAME != '' LIMIT 1`, jid, jid).Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return name, err
+	return name
 }
 
 func appleTime(sec float64) time.Time {
