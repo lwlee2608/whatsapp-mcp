@@ -22,6 +22,7 @@ const untrustedText = "Message text, names, and file names are written by other 
 const (
 	defaultCount = 20
 	maxCount     = 500
+	maxPick      = 10
 )
 
 const (
@@ -106,7 +107,7 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 			allowed = setup.Match(allowed, in.Query)
 		}
 		for _, c := range allowed[:min(len(allowed), clamp(in.Count))] {
-			out.Chats = append(out.Chats, Chat{ID: c.ID, Name: c.Name, Type: kind(c), LastMessage: format(c.LastMessage)})
+			out.Chats = append(out.Chats, chat(c))
 		}
 		return nil, out, nil
 	})
@@ -156,10 +157,14 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "allow_chat",
-		Description: "Ask the user to allow one WhatsApp chat, for this session or always. The user confirms in a dialog. Call it only for a chat the user asked to read. " + untrustedText,
+		Description: "Ask the user to allow one WhatsApp chat, for this session or always. The user picks the chat and confirms in a dialog. Call it only for a chat the user asked to read. " + untrustedText,
 		Annotations: &mcp.ToolAnnotations{Title: "Allow WhatsApp chat"},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in AllowChatInput) (*mcp.CallToolResult, AllowChatOutput, error) {
 		var out AllowChatOutput
+		query := strings.TrimSpace(in.Chat)
+		if query == "" {
+			return nil, out, errors.New("chat is required")
+		}
 		db, err := whatsapp.Open(ctx, dbPath)
 		if err != nil {
 			return nil, out, err
@@ -169,36 +174,38 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		if err != nil {
 			return nil, out, err
 		}
-		found := setup.Match(all, strings.TrimSpace(in.Chat))
-		switch len(found) {
-		case 0:
+		found := setup.Match(all, query)
+		switch {
+		case len(found) == 0:
 			return nil, out, fmt.Errorf("no chat matches %q", in.Chat)
-		case 1:
-		default:
-			var names []string
-			for _, c := range found[:min(len(found), 10)] {
-				names = append(names, fmt.Sprintf("%s (%s)", c.Name, c.ID))
-			}
-			return nil, out, fmt.Errorf("%q matches %d chats: %s; ask the user which one, then call allow_chat with its id", in.Chat, len(found), strings.Join(names, ", "))
+		case len(found) > maxPick:
+			return nil, out, fmt.Errorf("%q matches %d chats; ask the user for a more exact name", in.Chat, len(found))
 		}
-		c := found[0]
-		out.Chat = Chat{ID: c.ID, Name: c.Name, Type: kind(c), LastMessage: format(c.LastMessage)}
 		cfg, err := config.Load(configDir)
 		if err != nil {
 			return nil, out, err
 		}
-		if cfg.Allowed(c.ID) {
-			out.Allowed = allowAlways
+		if len(found) == 1 && cfg.Allowed(found[0].ID) {
+			out.Chat, out.Allowed = chat(found[0]), allowAlways
 			return nil, out, nil
 		}
+		message := fmt.Sprintf("Let the agent read the WhatsApp %s chat %q (%s)?", kind(found[0]), found[0].Name, found[0].ID)
+		if len(found) > 1 {
+			message = fmt.Sprintf("%q matches %d WhatsApp chats. Pick the one the agent may read.", query, len(found))
+		}
+		var options []any
+		for _, c := range found {
+			options = append(options, map[string]any{"const": c.ID, "title": fmt.Sprintf("%s (%s, %s)", c.Name, kind(c), c.ID)})
+		}
 		res, pending, err := confirm(ctx, req, &mcp.ElicitParams{
-			Message: fmt.Sprintf("Let the agent read the WhatsApp %s chat %q?", kind(c), c.Name),
+			Message: message,
 			RequestedSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
+					"chat":  map[string]any{"type": "string", "title": "Chat", "oneOf": options, "default": found[0].ID},
 					"allow": map[string]any{"type": "string", "title": "Allow for", "enum": []string{allowSession, allowAlways}, "default": allowSession},
 				},
-				"required": []string{"allow"},
+				"required": []string{"chat", "allow"},
 			},
 		})
 		if pending != nil {
@@ -210,6 +217,12 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		if res.Action != "accept" {
 			return nil, out, errors.New("the user did not allow this chat; do not ask again unless the user asks")
 		}
+		id, _ := res.Content["chat"].(string)
+		i := slices.IndexFunc(found, func(c whatsapp.Chat) bool { return c.ID == id })
+		if i < 0 {
+			return nil, out, fmt.Errorf("unexpected chat %q", id)
+		}
+		c := found[i]
 		switch out.Allowed, _ = res.Content["allow"].(string); out.Allowed {
 		case allowSession:
 			session.add(c.ID)
@@ -221,6 +234,7 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		default:
 			return nil, out, fmt.Errorf("unexpected answer %q", out.Allowed)
 		}
+		out.Chat = chat(c)
 		return nil, out, nil
 	})
 
@@ -353,6 +367,10 @@ func clamp(n int) int {
 		return defaultCount
 	}
 	return min(n, maxCount)
+}
+
+func chat(c whatsapp.Chat) Chat {
+	return Chat{ID: c.ID, Name: c.Name, Type: kind(c), LastMessage: format(c.LastMessage)}
 }
 
 func kind(c whatsapp.Chat) string {

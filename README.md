@@ -34,7 +34,7 @@ Setup checks that it can open the WhatsApp database, then registers the server w
 
 The server reads only the chats you allow. It reads nothing while the list is empty.
 
-Ask the agent to read a chat. If the chat is not allowed, the agent calls `allow_chat`, and Claude Code shows a dialog: allow for this session, allow always, or decline. The agent cannot answer the dialog. A session allow ends when the Claude Code session ends. An "always" allow goes into the config file.
+Ask the agent to read a chat. If the chat is not allowed, the agent calls `allow_chat`, and Claude Code shows a dialog. If the name matches several chats, the user picks one there. The user can allow for this session, allow always, or decline. The agent cannot answer the dialog. A session allow ends when the Claude Code session ends. An "always" allow goes into the config file.
 
 Or allow chats from the shell:
 
