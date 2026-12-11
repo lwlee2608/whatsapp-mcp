@@ -210,11 +210,12 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		}
 		toggle(alwaysField, "Also in later sessions", "")
 		// The client sends the answer in a second call that matches again; the key rejects an answer to other chats.
-		offer := "allow"
-		for _, c := range found {
-			offer += " " + c.ID
+		offer := make([]string, len(found))
+		for i, c := range found {
+			offer[i] = c.ID
 		}
-		res, pending, err := confirm(ctx, req, offer, &mcp.ElicitParams{Message: message, RequestedSchema: schema})
+		slices.Sort(offer)
+		res, pending, err := confirm(ctx, req, strings.Join(offer, " "), &mcp.ElicitParams{Message: message, RequestedSchema: schema})
 		if pending != nil {
 			return pending, out, nil
 		}
