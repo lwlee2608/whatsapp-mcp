@@ -227,6 +227,10 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		case allowSession:
 			session.add(c.ID)
 		case allowAlways:
+			cfg, err := config.Load(configDir)
+			if err != nil {
+				return nil, out, err
+			}
 			cfg.Add(config.Chat{ID: c.ID, Name: c.Name})
 			if err := config.Save(configDir, cfg); err != nil {
 				return nil, out, err
