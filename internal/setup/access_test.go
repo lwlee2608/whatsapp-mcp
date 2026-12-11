@@ -16,7 +16,7 @@ func TestInstructions(t *testing.T) {
 		host     Host
 		want     []string
 	}{
-		{"ok", fixture.Build(t), mac, []string{"allow chat"}},
+		{"ok", fixture.Build(t), mac, []string{"allow_chat", "whatsapp-setup"}},
 		{"named app", blocked, mac, []string{"could not open", "Turn on Ghostty.", "Quit Ghostty with Cmd+Q", "not need it"}},
 		{"unknown app", blocked, Host{}, []string{"Turn on your terminal app, or the Claude app"}},
 		{"no database", missing, mac, []string{"could not find", "Install the WhatsApp Mac app"}},
