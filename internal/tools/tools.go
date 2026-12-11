@@ -279,11 +279,10 @@ func confirm(ctx context.Context, req *mcp.CallToolRequest, params *mcp.ElicitPa
 	if res, ok := req.Params.InputResponses[key].(*mcp.ElicitResult); ok {
 		return res, nil, nil
 	}
-	init := req.Session.InitializeParams()
-	if init == nil || init.Capabilities == nil || init.Capabilities.Elicitation == nil {
+	if caps := req.ClientCapabilities(); caps == nil || caps.Elicitation == nil {
 		return nil, nil, errors.New("the client cannot show dialogs")
 	}
-	if init.ProtocolVersion >= "2026-07-28" {
+	if _, ok := req.Params.GetMeta()[mcp.MetaKeyProtocolVersion]; ok {
 		return nil, &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{key: params}}, nil
 	}
 	res, err := req.Session.Elicit(ctx, params)
