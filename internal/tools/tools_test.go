@@ -68,6 +68,16 @@ func answer(action string, always bool, chats ...string) *mcp.ClientOptions {
 	}}
 }
 
+func update(db, query string, args ...any) error {
+	w, err := sql.Open("sqlite", db)
+	if err != nil {
+		return err
+	}
+	defer w.Close()
+	_, err = w.Exec(query, args...)
+	return err
+}
+
 func text(res *mcp.CallToolResult) string {
 	var b strings.Builder
 	for _, c := range res.Content {
@@ -307,20 +317,26 @@ func TestAllowChatIgnoresAnswerToAnotherOffer(t *testing.T) {
 		if asked++; asked > 1 {
 			return &mcp.ElicitResult{Action: "decline"}, nil
 		}
-		w, err := sql.Open("sqlite", db)
-		if err != nil {
-			return nil, err
-		}
-		defer w.Close()
-		if _, err := w.Exec(`UPDATE ZWACHATSESSION SET ZPARTNERNAME = 'Caro' WHERE ZCONTACTJID = ?`, fixture.AliJID); err != nil {
-			return nil, err
-		}
-		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"always": true}}, nil
+		err := update(db, `UPDATE ZWACHATSESSION SET ZPARTNERNAME = 'Caro' WHERE ZCONTACTJID = ?`, fixture.AliJID)
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"always": true}}, err
 	}})
 	if res := call("allow_chat", map[string]any{"chat": "caro"}); !res.IsError || asked != 2 {
 		t.Fatalf("allow = %s, asked %d", text(res), asked)
 	}
 	if cfg, _ := config.Load(dir); len(cfg.Chats) != 0 {
 		t.Fatalf("config = %+v", cfg)
+	}
+}
+
+func TestAllowChatKeepsAnswerWhenChatsReorder(t *testing.T) {
+	_, dir, db := connect(t, config.Config{})
+	asked := 0
+	call := connectTo(t, dir, db, &mcp.ClientOptions{ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		asked++
+		err := update(db, `UPDATE ZWACHATSESSION SET ZLASTMESSAGEDATE = 900000000 WHERE ZCONTACTJID = ?`, fixture.CarolJID)
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{fixture.CarolJID: true}}, err
+	}})
+	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "a"})); asked != 1 || len(out.Chats) != 1 || out.Chats[0].ID != fixture.CarolJID {
+		t.Fatalf("allow = %+v, asked %d", out, asked)
 	}
 }
