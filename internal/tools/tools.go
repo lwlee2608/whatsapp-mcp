@@ -203,7 +203,7 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 				toggle(c.ID, c.Name, kind(c)+", "+c.ID)
 			}
 		}
-		toggle(alwaysField, "Always allow", "Yes: every session. No: this session only.")
+		toggle(alwaysField, "Also in later sessions", "")
 		res, pending, err := confirm(ctx, req, &mcp.ElicitParams{Message: message, RequestedSchema: schema})
 		if pending != nil {
 			return pending, out, nil
