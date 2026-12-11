@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -274,6 +275,31 @@ func TestAllowChatPicksAmongMatches(t *testing.T) {
 	}
 	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.AliJID+","+fixture.CarolJID {
 		t.Fatalf("list = %s", got)
+	}
+	if cfg, _ := config.Load(dir); len(cfg.Chats) != 0 {
+		t.Fatalf("config = %+v", cfg)
+	}
+}
+
+func TestAllowChatIgnoresAnswerToAnotherOffer(t *testing.T) {
+	_, dir, db := connect(t, config.Config{})
+	asked := 0
+	call := connectTo(t, dir, db, &mcp.ClientOptions{ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		if asked++; asked > 1 {
+			return &mcp.ElicitResult{Action: "decline"}, nil
+		}
+		w, err := sql.Open("sqlite", db)
+		if err != nil {
+			return nil, err
+		}
+		defer w.Close()
+		if _, err := w.Exec(`UPDATE ZWACHATSESSION SET ZPARTNERNAME = 'Caro' WHERE ZCONTACTJID = ?`, fixture.AliJID); err != nil {
+			return nil, err
+		}
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"always": true}}, nil
+	}})
+	if res := call("allow_chat", map[string]any{"chat": "caro"}); !res.IsError || asked != 2 {
+		t.Fatalf("allow = %s, asked %d", text(res), asked)
 	}
 	if cfg, _ := config.Load(dir); len(cfg.Chats) != 0 {
 		t.Fatalf("config = %+v", cfg)

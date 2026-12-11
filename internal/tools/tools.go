@@ -204,7 +204,12 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 			}
 		}
 		toggle(alwaysField, "Also in later sessions", "")
-		res, pending, err := confirm(ctx, req, &mcp.ElicitParams{Message: message, RequestedSchema: schema})
+		// The client sends the answer in a second call that matches again; the key rejects an answer to other chats.
+		offer := "allow"
+		for _, c := range found {
+			offer += " " + c.ID
+		}
+		res, pending, err := confirm(ctx, req, offer, &mcp.ElicitParams{Message: message, RequestedSchema: schema})
 		if pending != nil {
 			return pending, out, nil
 		}
@@ -294,8 +299,7 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 	return server
 }
 
-func confirm(ctx context.Context, req *mcp.CallToolRequest, params *mcp.ElicitParams) (*mcp.ElicitResult, *mcp.CallToolResult, error) {
-	const key = "allow"
+func confirm(ctx context.Context, req *mcp.CallToolRequest, key string, params *mcp.ElicitParams) (*mcp.ElicitResult, *mcp.CallToolResult, error) {
 	if res, ok := req.Params.InputResponses[key].(*mcp.ElicitResult); ok {
 		return res, nil, nil
 	}
