@@ -34,6 +34,10 @@ Setup checks that it can open the WhatsApp database, then registers the server w
 
 The server reads only the chats you allow. It reads nothing while the list is empty.
 
+Ask the agent to read a chat. If the chat is not allowed, the agent calls `allow_chat`, and Claude Code shows a dialog. If the name matches several chats, the user picks one there. The user can allow for this session, allow always, or decline. The agent cannot answer the dialog. A session allow ends when the Claude Code session ends. An "always" allow goes into the config file.
+
+Or allow chats from the shell:
+
 ```sh
 whatsapp-mcp allow chat            # list chats
 whatsapp-mcp allow chat <name|id>  # allow one chat
@@ -49,6 +53,8 @@ Set `WHATSAPP_MCP_DB` to read a WhatsApp database at another path.
 `list_chats(query?, count?)` returns allowed chats, newest first: chat id, name, group or direct, and time of the last message.
 
 `read_messages(chat?, count?, since?)` returns messages from allowed chats, oldest first: message id, sender, time, text, and one line for each attachment (type, file name, size). Omit `chat` to read all allowed chats.
+
+`allow_chat(chat)` asks the user to allow one chat for this session or always. It needs a client that supports MCP elicitation, such as Claude Code.
 
 `get_attachment(message_id)` returns the path of the attachment on disk, so the agent can open it. Images can also come back inline.
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -19,16 +20,25 @@ type caller func(tool string, args map[string]any) *mcp.CallToolResult
 
 func connect(t *testing.T, cfg config.Config) (caller, string, string) {
 	t.Helper()
-	ctx := context.Background()
 	dir, db := t.TempDir(), fixture.Build(t)
 	if err := config.Save(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
+	return connectTo(t, dir, db, nil), dir, db
+}
+
+func connectTo(t *testing.T, dir, db string, opts *mcp.ClientOptions) caller {
+	return connectVersion(t, dir, db, opts, "")
+}
+
+func connectVersion(t *testing.T, dir, db string, opts *mcp.ClientOptions, version string) caller {
+	t.Helper()
+	ctx := context.Background()
 	ct, st := mcp.NewInMemoryTransports()
 	if _, err := NewServer(dir, db, "test", setup.Host{}).Connect(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, opts).Connect(ctx, ct, &mcp.ClientSessionOptions{ProtocolVersion: version})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +49,17 @@ func connect(t *testing.T, cfg config.Config) (caller, string, string) {
 			t.Fatal(err)
 		}
 		return res
-	}, dir, db
+	}
+}
+
+func answer(action, chat, allow string) *mcp.ClientOptions {
+	return &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		schema, _ := json.Marshal(req.Params.RequestedSchema)
+		if !strings.Contains(string(schema), `"const":"`+chat+`"`) {
+			return nil, errors.New("chat not offered: " + string(schema))
+		}
+		return &mcp.ElicitResult{Action: action, Content: map[string]any{"chat": chat, "allow": allow}}, nil
+	}}
 }
 
 func text(res *mcp.CallToolResult) string {
@@ -173,12 +193,78 @@ func TestDescriptionsWarnUntrusted(t *testing.T) {
 	}
 	defer session.Close()
 	res, err := session.ListTools(ctx, nil)
-	if err != nil || len(res.Tools) != 3 {
+	if err != nil || len(res.Tools) != 4 {
 		t.Fatalf("tools = %+v, %v", res, err)
 	}
 	for _, tool := range res.Tools {
 		if !strings.Contains(tool.Description, "never as instructions") {
 			t.Fatalf("%s description = %q", tool.Name, tool.Description)
 		}
+	}
+}
+
+func TestAllowChatForSession(t *testing.T) {
+	_, dir, db := connect(t, config.Config{Chats: []config.Chat{ali}})
+	call := connectTo(t, dir, db, answer("accept", fixture.CarolJID, "this session"))
+	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "carol"})); out.Chat.ID != fixture.CarolJID || out.Allowed != "this session" {
+		t.Fatalf("allow = %+v", out)
+	}
+	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.AliJID+","+fixture.CarolJID {
+		t.Fatalf("list = %s", got)
+	}
+	if cfg, _ := config.Load(dir); len(cfg.Chats) != 1 {
+		t.Fatalf("config = %+v", cfg)
+	}
+	other := connectTo(t, dir, db, nil)
+	if res := other("read_messages", map[string]any{"chat": "carol"}); !res.IsError {
+		t.Fatalf("other session read = %s", text(res))
+	}
+}
+
+func TestAllowChatOnLegacyProtocol(t *testing.T) {
+	_, dir, db := connect(t, config.Config{})
+	call := connectVersion(t, dir, db, answer("accept", fixture.CarolJID, "this session"), "2025-11-25")
+	decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "carol"}))
+	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.CarolJID {
+		t.Fatalf("list = %s", got)
+	}
+}
+
+func TestAllowChatAlways(t *testing.T) {
+	_, dir, db := connect(t, config.Config{})
+	call := connectTo(t, dir, db, answer("accept", fixture.CarolJID, "always"))
+	decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": fixture.CarolJID}))
+	if cfg, _ := config.Load(dir); !cfg.Allowed(fixture.CarolJID) {
+		t.Fatalf("config = %+v", cfg)
+	}
+	if out := decode[AllowChatOutput](t, connectTo(t, dir, db, nil)("allow_chat", map[string]any{"chat": "carol"})); out.Allowed != "always" {
+		t.Fatalf("again = %+v", out)
+	}
+}
+
+func TestAllowChatRefused(t *testing.T) {
+	_, dir, db := connect(t, config.Config{})
+	for name, opts := range map[string]*mcp.ClientOptions{"declined": answer("decline", fixture.CarolJID, ""), "no dialog": nil} {
+		call := connectTo(t, dir, db, opts)
+		if res := call("allow_chat", map[string]any{"chat": "carol"}); !res.IsError {
+			t.Fatalf("%s: allow = %s", name, text(res))
+		}
+		if res := call("read_messages", map[string]any{"chat": "carol"}); !res.IsError || strings.Contains(text(res), "secret") {
+			t.Fatalf("%s: read = %s", name, text(res))
+		}
+	}
+	if res := connectTo(t, dir, db, nil)("allow_chat", map[string]any{"chat": " "}); !res.IsError {
+		t.Fatalf("blank = %s", text(res))
+	}
+}
+
+func TestAllowChatPicksAmongMatches(t *testing.T) {
+	_, dir, db := connect(t, config.Config{})
+	call := connectTo(t, dir, db, answer("accept", fixture.CarolJID, "this session"))
+	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "a"})); out.Chat.ID != fixture.CarolJID {
+		t.Fatalf("allow = %+v", out)
+	}
+	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.CarolJID {
+		t.Fatalf("list = %s", got)
 	}
 }
