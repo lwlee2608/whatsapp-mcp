@@ -211,15 +211,15 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		if err != nil {
 			return nil, out, fmt.Errorf("cannot ask the user to confirm (%v); the user can allow the chat with the whatsapp-setup skill", err)
 		}
-		var picked []whatsapp.Chat
-		if res.Action == "accept" {
-			picked = found
-			if len(found) > 1 {
-				picked = slices.DeleteFunc(found, func(c whatsapp.Chat) bool { return res.Content[c.ID] != true })
-			}
+		if res.Action != "accept" {
+			return nil, out, errors.New("the user did not allow this chat; do not ask again unless the user asks")
+		}
+		picked := found
+		if len(found) > 1 {
+			picked = slices.DeleteFunc(found, func(c whatsapp.Chat) bool { return res.Content[c.ID] != true })
 		}
 		if len(picked) == 0 {
-			return nil, out, errors.New("the user did not allow a chat; do not ask again unless the user asks")
+			return nil, out, errors.New("the user confirmed the dialog with no chat set to Yes; tell the user, and do not ask again unless the user asks")
 		}
 		out.Allowed = allowSession
 		if res.Content[alwaysField] == true {
