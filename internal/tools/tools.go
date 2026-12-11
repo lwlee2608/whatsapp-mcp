@@ -197,12 +197,16 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		for _, c := range found {
 			options = append(options, map[string]any{"const": c.ID, "title": fmt.Sprintf("%s (%s, %s)", c.Name, kind(c), c.ID)})
 		}
+		picker := map[string]any{"type": "string", "title": "Chat", "oneOf": options}
+		if len(found) == 1 {
+			picker["default"] = found[0].ID
+		}
 		res, pending, err := confirm(ctx, req, &mcp.ElicitParams{
 			Message: message,
 			RequestedSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"chat":  map[string]any{"type": "string", "title": "Chat", "oneOf": options, "default": found[0].ID},
+					"chat":  picker,
 					"allow": map[string]any{"type": "string", "title": "Allow for", "enum": []string{allowSession, allowAlways}, "default": allowSession},
 				},
 				"required": []string{"chat", "allow"},
