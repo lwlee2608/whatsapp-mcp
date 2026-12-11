@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/lwlee2608/whatsapp-mcp/internal/config"
@@ -28,6 +29,7 @@ const (
 const (
 	allowSession = "this session"
 	allowAlways  = "always"
+	alwaysField  = "always"
 )
 
 var errNoneAllowed = errors.New("no chats allowed; call allow_chat with the chat the user asked to read")
@@ -73,7 +75,7 @@ type AllowChatInput struct {
 }
 
 type AllowChatOutput struct {
-	Chat    Chat   `json:"chat"`
+	Chats   []Chat `json:"chats"`
 	Allowed string `json:"allowed"`
 }
 
@@ -157,7 +159,7 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "allow_chat",
-		Description: "Ask the user to allow one WhatsApp chat, for this session or always. The user picks the chat and confirms in a dialog. Call it only for a chat the user asked to read. " + untrustedText,
+		Description: "Ask the user to allow a WhatsApp chat, for this session or always. The user confirms in a dialog, and picks there when the name matches several chats. Call it only for a chat the user asked to read. " + untrustedText,
 		Annotations: &mcp.ToolAnnotations{Title: "Allow WhatsApp chat"},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in AllowChatInput) (*mcp.CallToolResult, AllowChatOutput, error) {
 		var out AllowChatOutput
@@ -186,63 +188,59 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 			return nil, out, err
 		}
 		if len(found) == 1 && cfg.Allowed(found[0].ID) {
-			out.Chat, out.Allowed = chat(found[0]), allowAlways
+			out.Chats, out.Allowed = []Chat{chat(found[0])}, allowAlways
 			return nil, out, nil
 		}
 		message := fmt.Sprintf("Let the agent read the WhatsApp %s chat %q (%s)?", kind(found[0]), found[0].Name, found[0].ID)
+		schema := &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{}}
+		toggle := func(key, title, description string) {
+			schema.Properties[key] = &jsonschema.Schema{Type: "boolean", Title: title, Description: description, Default: json.RawMessage("false")}
+			schema.PropertyOrder = append(schema.PropertyOrder, key)
+		}
 		if len(found) > 1 {
-			message = fmt.Sprintf("%q matches %d WhatsApp chats. Pick the one the agent may read.", query, len(found))
+			message = fmt.Sprintf("%q matches %d WhatsApp chats. Set each chat the agent may read to Yes.", query, len(found))
+			for _, c := range found {
+				toggle(c.ID, c.Name, kind(c)+", "+c.ID)
+			}
 		}
-		var options []any
-		for _, c := range found {
-			options = append(options, map[string]any{"const": c.ID, "title": fmt.Sprintf("%s (%s, %s)", c.Name, kind(c), c.ID)})
-		}
-		picker := map[string]any{"type": "string", "title": "Chat", "oneOf": options}
-		if len(found) == 1 {
-			picker["default"] = found[0].ID
-		}
-		res, pending, err := confirm(ctx, req, &mcp.ElicitParams{
-			Message: message,
-			RequestedSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"chat":  picker,
-					"allow": map[string]any{"type": "string", "title": "Allow for", "enum": []string{allowSession, allowAlways}, "default": allowSession},
-				},
-				"required": []string{"chat", "allow"},
-			},
-		})
+		toggle(alwaysField, "Always allow", "Yes: every session. No: this session only.")
+		res, pending, err := confirm(ctx, req, &mcp.ElicitParams{Message: message, RequestedSchema: schema})
 		if pending != nil {
 			return pending, out, nil
 		}
 		if err != nil {
 			return nil, out, fmt.Errorf("cannot ask the user to confirm (%v); the user can allow the chat with the whatsapp-setup skill", err)
 		}
-		if res.Action != "accept" {
-			return nil, out, errors.New("the user did not allow this chat; do not ask again unless the user asks")
+		var picked []whatsapp.Chat
+		if res.Action == "accept" {
+			picked = found
+			if len(found) > 1 {
+				picked = slices.DeleteFunc(found, func(c whatsapp.Chat) bool { return res.Content[c.ID] != true })
+			}
 		}
-		id, _ := res.Content["chat"].(string)
-		i := slices.IndexFunc(found, func(c whatsapp.Chat) bool { return c.ID == id })
-		if i < 0 {
-			return nil, out, fmt.Errorf("unexpected chat %q", id)
+		if len(picked) == 0 {
+			return nil, out, errors.New("the user did not allow a chat; do not ask again unless the user asks")
 		}
-		c := found[i]
-		switch out.Allowed, _ = res.Content["allow"].(string); out.Allowed {
-		case allowSession:
-			session.add(c.ID)
-		case allowAlways:
+		out.Allowed = allowSession
+		if res.Content[alwaysField] == true {
+			out.Allowed = allowAlways
 			cfg, err := config.Load(configDir)
 			if err != nil {
 				return nil, out, err
 			}
-			cfg.Add(config.Chat{ID: c.ID, Name: c.Name})
+			for _, c := range picked {
+				cfg.Add(config.Chat{ID: c.ID, Name: c.Name})
+			}
 			if err := config.Save(configDir, cfg); err != nil {
 				return nil, out, err
 			}
-		default:
-			return nil, out, fmt.Errorf("unexpected answer %q", out.Allowed)
 		}
-		out.Chat = chat(c)
+		for _, c := range picked {
+			if out.Allowed == allowSession {
+				session.add(c.ID)
+			}
+			out.Chats = append(out.Chats, chat(c))
+		}
 		return nil, out, nil
 	})
 

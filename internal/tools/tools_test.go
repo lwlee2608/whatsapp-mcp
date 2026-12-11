@@ -52,13 +52,18 @@ func connectVersion(t *testing.T, dir, db string, opts *mcp.ClientOptions, versi
 	}
 }
 
-func answer(action, chat, allow string) *mcp.ClientOptions {
+func answer(action string, always bool, chats ...string) *mcp.ClientOptions {
 	return &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
 		schema, _ := json.Marshal(req.Params.RequestedSchema)
-		if !strings.Contains(string(schema), `"const":"`+chat+`"`) {
-			return nil, errors.New("chat not offered: " + string(schema))
+		content := map[string]any{"always": always}
+		for _, id := range chats {
+			if strings.Contains(string(schema), `"`+id+`":`) {
+				content[id] = true
+			} else if !strings.Contains(req.Params.Message, id) {
+				return nil, errors.New("chat not offered: " + req.Params.Message + string(schema))
+			}
 		}
-		return &mcp.ElicitResult{Action: action, Content: map[string]any{"chat": chat, "allow": allow}}, nil
+		return &mcp.ElicitResult{Action: action, Content: content}, nil
 	}}
 }
 
@@ -205,8 +210,8 @@ func TestDescriptionsWarnUntrusted(t *testing.T) {
 
 func TestAllowChatForSession(t *testing.T) {
 	_, dir, db := connect(t, config.Config{Chats: []config.Chat{ali}})
-	call := connectTo(t, dir, db, answer("accept", fixture.CarolJID, "this session"))
-	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "carol"})); out.Chat.ID != fixture.CarolJID || out.Allowed != "this session" {
+	call := connectTo(t, dir, db, answer("accept", false, fixture.CarolJID))
+	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "carol"})); len(out.Chats) != 1 || out.Chats[0].ID != fixture.CarolJID || out.Allowed != "this session" {
 		t.Fatalf("allow = %+v", out)
 	}
 	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.AliJID+","+fixture.CarolJID {
@@ -223,7 +228,7 @@ func TestAllowChatForSession(t *testing.T) {
 
 func TestAllowChatOnLegacyProtocol(t *testing.T) {
 	_, dir, db := connect(t, config.Config{})
-	call := connectVersion(t, dir, db, answer("accept", fixture.CarolJID, "this session"), "2025-11-25")
+	call := connectVersion(t, dir, db, answer("accept", false, fixture.CarolJID), "2025-11-25")
 	decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "carol"}))
 	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.CarolJID {
 		t.Fatalf("list = %s", got)
@@ -232,7 +237,7 @@ func TestAllowChatOnLegacyProtocol(t *testing.T) {
 
 func TestAllowChatAlways(t *testing.T) {
 	_, dir, db := connect(t, config.Config{})
-	call := connectTo(t, dir, db, answer("accept", fixture.CarolJID, "always"))
+	call := connectTo(t, dir, db, answer("accept", true, fixture.CarolJID))
 	decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": fixture.CarolJID}))
 	if cfg, _ := config.Load(dir); !cfg.Allowed(fixture.CarolJID) {
 		t.Fatalf("config = %+v", cfg)
@@ -244,7 +249,7 @@ func TestAllowChatAlways(t *testing.T) {
 
 func TestAllowChatRefused(t *testing.T) {
 	_, dir, db := connect(t, config.Config{})
-	for name, opts := range map[string]*mcp.ClientOptions{"declined": answer("decline", fixture.CarolJID, ""), "no dialog": nil} {
+	for name, opts := range map[string]*mcp.ClientOptions{"declined": answer("decline", true, fixture.CarolJID), "no dialog": nil} {
 		call := connectTo(t, dir, db, opts)
 		if res := call("allow_chat", map[string]any{"chat": "carol"}); !res.IsError {
 			t.Fatalf("%s: allow = %s", name, text(res))
@@ -260,11 +265,17 @@ func TestAllowChatRefused(t *testing.T) {
 
 func TestAllowChatPicksAmongMatches(t *testing.T) {
 	_, dir, db := connect(t, config.Config{})
-	call := connectTo(t, dir, db, answer("accept", fixture.CarolJID, "this session"))
-	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "a"})); out.Chat.ID != fixture.CarolJID {
-		t.Fatalf("allow = %+v", out)
+	if res := connectTo(t, dir, db, answer("accept", true))("allow_chat", map[string]any{"chat": "a"}); !res.IsError {
+		t.Fatalf("none picked = %s", text(res))
 	}
-	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.CarolJID {
+	call := connectTo(t, dir, db, answer("accept", false, fixture.CarolJID, fixture.AliJID))
+	if got := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "a"})); len(got.Chats) != 2 {
+		t.Fatalf("allow = %+v", got)
+	}
+	if got := chatIDs(decode[ListChatsOutput](t, call("list_chats", map[string]any{}))); got != fixture.AliJID+","+fixture.CarolJID {
 		t.Fatalf("list = %s", got)
+	}
+	if cfg, _ := config.Load(dir); len(cfg.Chats) != 0 {
+		t.Fatalf("config = %+v", cfg)
 	}
 }
