@@ -187,8 +187,13 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		if err != nil {
 			return nil, out, err
 		}
-		if len(found) == 1 && cfg.Allowed(found[0].ID) {
-			out.Chats, out.Allowed = []Chat{chat(found[0])}, allowAlways
+		matched := slices.Clone(found)
+		found = slices.DeleteFunc(found, func(c whatsapp.Chat) bool { return cfg.Allowed(c.ID) })
+		if len(found) == 0 {
+			for _, c := range matched {
+				out.Chats = append(out.Chats, chat(c))
+			}
+			out.Allowed = allowAlways
 			return nil, out, nil
 		}
 		message := fmt.Sprintf("Let the agent read the WhatsApp %s chat %q (%s)?", kind(found[0]), found[0].Name, found[0].ID)

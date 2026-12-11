@@ -281,6 +281,25 @@ func TestAllowChatPicksAmongMatches(t *testing.T) {
 	}
 }
 
+func TestAllowChatOffersOnlyChatsNotAllowed(t *testing.T) {
+	_, dir, db := connect(t, config.Config{Chats: []config.Chat{ali}})
+	var offered string
+	connectTo(t, dir, db, &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		schema, _ := json.Marshal(req.Params.RequestedSchema)
+		offered = string(schema)
+		return &mcp.ElicitResult{Action: "decline"}, nil
+	}})("allow_chat", map[string]any{"chat": "a"})
+	if strings.Contains(offered, fixture.AliJID) || !strings.Contains(offered, fixture.CarolJID) {
+		t.Fatalf("offered = %s", offered)
+	}
+	if err := config.Save(dir, config.Config{Chats: []config.Chat{ali, {ID: fixture.CarolJID}, {ID: fixture.GroupJID}}}); err != nil {
+		t.Fatal(err)
+	}
+	if out := decode[AllowChatOutput](t, connectTo(t, dir, db, nil)("allow_chat", map[string]any{"chat": "a"})); len(out.Chats) != 3 || out.Allowed != "always" {
+		t.Fatalf("all allowed = %+v", out)
+	}
+}
+
 func TestAllowChatIgnoresAnswerToAnotherOffer(t *testing.T) {
 	_, dir, db := connect(t, config.Config{})
 	asked := 0
