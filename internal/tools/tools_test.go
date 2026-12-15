@@ -104,7 +104,11 @@ func decode[T any](t *testing.T, res *mcp.CallToolResult) T {
 func summary(out ReadMessagesOutput) string {
 	var lines []string
 	for _, m := range out.Messages {
-		line := m.Chat + " " + m.From + ": " + m.Text
+		chat := m.Chat
+		if out.Chat != nil {
+			chat = out.Chat.Name
+		}
+		line := chat + " " + m.From + ": " + m.Text
 		if m.Attachment != "" {
 			line += " [" + m.Attachment + "]"
 		}
@@ -384,5 +388,32 @@ func TestSearchNeedsAllowlist(t *testing.T) {
 	call, _, _ := connect(t, config.Config{})
 	if res := call("search_messages", map[string]any{"query": "hi"}); !res.IsError || strings.Contains(text(res), "hi from ali") {
 		t.Fatalf("search = %s", text(res))
+	}
+}
+
+func TestOneChatIsNamedOnce(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{ali, carol}})
+	out := decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "carol", "count": 3}))
+	if out.Chat == nil || out.Chat.ID != fixture.CarolJID || out.Messages[0].Chat != "" || out.Messages[0].ChatID != "" {
+		t.Fatalf("one chat = %+v", out)
+	}
+	out = decode[ReadMessagesOutput](t, call("read_messages", map[string]any{}))
+	if out.Chat != nil || out.Messages[0].ChatID == "" {
+		t.Fatalf("two chats = %+v", out)
+	}
+}
+
+func TestLongAttachmentNameAndQuoteAreShortened(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{carol}})
+	out := decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "carol", "count": 2}))
+	doc, reply := out.Messages[0], out.Messages[1]
+	if !strings.HasPrefix(doc.Attachment, "document, abab") || !strings.Contains(doc.Attachment, "…, 1 KB") || len([]rune(doc.Attachment)) > maxField+20 {
+		t.Fatalf("attachment = %q", doc.Attachment)
+	}
+	if reply.ReplyTo != 33 || reply.Quote != "ÜBER 100% Kuchen" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if got := shorten(strings.Repeat("ä", maxField+5)); len([]rune(got)) != maxField+1 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("shorten = %q", got)
 	}
 }

@@ -24,6 +24,8 @@ const (
 	defaultCount = 20
 	maxCount     = 500
 	maxPick      = 10
+	// maxField caps attachment names and quotes: WhatsApp can store a whole forwarded text as a title.
+	maxField = 120
 )
 
 const (
@@ -67,16 +69,20 @@ type SearchMessagesInput struct {
 
 type Message struct {
 	ID         int64  `json:"id"`
-	Chat       string `json:"chat"`
-	ChatID     string `json:"chat_id"`
+	Chat       string `json:"chat,omitempty"`
+	ChatID     string `json:"chat_id,omitempty"`
 	From       string `json:"from"`
 	Time       string `json:"time"`
 	Text       string `json:"text,omitempty"`
 	Kind       string `json:"kind,omitempty"`
 	Attachment string `json:"attachment,omitempty"`
+	ReplyTo    int64  `json:"reply_to,omitempty"`
+	Quote      string `json:"quote,omitempty"`
 }
 
+// ReadMessagesOutput names the chat once when every message comes from one chat.
 type ReadMessagesOutput struct {
+	Chat     *Chat     `json:"chat,omitempty"`
 	Messages []Message `json:"messages"`
 }
 
@@ -294,8 +300,8 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 	return server
 }
 
-// readMessages narrows the allowed chats to chat, if given, and reads them with the filter.
-func readMessages(ctx context.Context, configDir, dbPath string, session *sessionChats, chat, since, before string, f whatsapp.Filter) (ReadMessagesOutput, error) {
+// readMessages narrows the allowed chats to query, if given, and reads them with the filter.
+func readMessages(ctx context.Context, configDir, dbPath string, session *sessionChats, query, since, before string, f whatsapp.Filter) (ReadMessagesOutput, error) {
 	out := ReadMessagesOutput{Messages: []Message{}}
 	var err error
 	if f.Since, err = parseTime("since", since); err != nil {
@@ -308,14 +314,14 @@ func readMessages(ctx context.Context, configDir, dbPath string, session *sessio
 	if err != nil {
 		return out, err
 	}
-	if chat != "" {
-		allowed = setup.Match(allowed, chat)
+	if query != "" {
+		allowed = setup.Match(allowed, query)
 		switch len(allowed) {
 		case 0:
-			return out, fmt.Errorf("%q is not an allowed chat; use list_chats, or call allow_chat if the user asked to read it", chat)
+			return out, fmt.Errorf("%q is not an allowed chat; use list_chats, or call allow_chat if the user asked to read it", query)
 		case 1:
 		default:
-			return out, fmt.Errorf("%q matches more than one allowed chat; use a chat id from list_chats", chat)
+			return out, fmt.Errorf("%q matches more than one allowed chat; use a chat id from list_chats", query)
 		}
 	}
 	for _, c := range allowed {
@@ -330,8 +336,16 @@ func readMessages(ctx context.Context, configDir, dbPath string, session *sessio
 	if err != nil {
 		return out, err
 	}
+	if len(allowed) == 1 {
+		c := chat(allowed[0])
+		out.Chat = &c
+	}
 	for _, m := range msgs {
-		out.Messages = append(out.Messages, Message{ID: m.ID, Chat: m.Chat, ChatID: m.ChatID, From: m.Sender, Time: format(m.Time), Text: m.Text, Kind: m.Kind, Attachment: attachment(m.Attachment)})
+		msg := Message{ID: m.ID, From: m.Sender, Time: format(m.Time), Text: m.Text, Kind: m.Kind, Attachment: attachment(m.Attachment), ReplyTo: m.ReplyTo, Quote: shorten(m.Quote)}
+		if out.Chat == nil {
+			msg.Chat, msg.ChatID = m.Chat, m.ChatID
+		}
+		out.Messages = append(out.Messages, msg)
 	}
 	return out, nil
 }
@@ -440,10 +454,17 @@ func attachment(a *whatsapp.Attachment) string {
 	}
 	parts := []string{a.Type}
 	if a.FileName != "" {
-		parts = append(parts, a.FileName)
+		parts = append(parts, shorten(a.FileName))
 	}
 	if a.Size > 0 {
 		parts = append(parts, fmt.Sprintf("%d KB", (a.Size+1023)/1024))
 	}
 	return strings.Join(parts, ", ")
+}
+
+func shorten(s string) string {
+	if r := []rune(s); len(r) > maxField {
+		return string(r[:maxField]) + "…"
+	}
+	return s
 }

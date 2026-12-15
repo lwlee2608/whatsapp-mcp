@@ -119,7 +119,7 @@ func TestMessageKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "30 \"\" deleted\n31 \"\" call\n32 \"\" type 99\n33 \"ÜBER 100% Kuchen\" \n8 \"carol secret\" "
+	want := "30 \"\" deleted\n31 \"\" call\n32 \"\" type 99\n33 \"ÜBER 100% Kuchen\" \n34 \"long title\" \n8 \"carol secret\" "
 	if got := lines(msgs); got != want {
 		t.Fatalf("kinds:\n%s", got)
 	}
@@ -156,5 +156,38 @@ func TestSearchText(t *testing.T) {
 	msgs, err := db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID}, Text: "carol", Count: 10})
 	if err != nil || len(msgs) != 0 {
 		t.Fatalf("search outside chats = %v, %v", lines(msgs), err)
+	}
+}
+
+func TestReplies(t *testing.T) {
+	msgs, err := open(t).Messages(context.Background(), Filter{ChatIDs: []string{fixture.CarolJID, fixture.AliJID}, Count: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range msgs {
+		if m.ReplyTo != 0 || m.Quote != "" {
+			got = append(got, fmt.Sprintf("%d -> %d %q", m.ID, m.ReplyTo, m.Quote))
+		}
+	}
+	// Message 1 in Ali quotes message 8 in Carol: never linked across chats.
+	if strings.Join(got, ",") != `8 -> 33 "ÜBER 100% Kuchen"` {
+		t.Fatalf("replies = %v", got)
+	}
+}
+
+func TestQuotedStanza(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x2a\x03S33":                   "S33",
+		"\x08\x01\x2a\x02ab":            "ab",
+		"\x12\x01x\x2a\x01z":            "z",
+		"\x0d\x00\x00\x00\x00\x2a\x01q": "q",
+		"\x2a\x09ab":                    "",
+		"":                              "",
+		"\x2a":                          "",
+	} {
+		if got := quotedStanza([]byte(in)); got != want {
+			t.Fatalf("quotedStanza(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
