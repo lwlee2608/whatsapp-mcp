@@ -52,7 +52,9 @@ Set `WHATSAPP_MCP_DB` to read a WhatsApp database at another path.
 
 `list_chats(query?, count?)` returns allowed chats, newest first: chat id, name, group or direct, and time of the last message.
 
-`read_messages(chat?, count?, since?)` returns messages from allowed chats, oldest first: message id, sender, time, text, and one line for each attachment (type, file name, size). Omit `chat` to read all allowed chats.
+`read_messages(chat?, count?, since?, before?)` returns messages from allowed chats, oldest first: message id, sender, time, text, one line for each attachment (type, file name, size), and a `kind` for messages without text (`deleted`, `call`, or `type N` for types the server does not know). Omit `chat` to read all allowed chats. Pass the time of the oldest message as `before` to page back.
+
+`search_messages(query, chat?, count?, since?, before?)` returns the latest messages from allowed chats whose text or attachment title contains `query`, ignoring case (umlauts included), oldest first.
 
 `allow_chat(chat)` asks the user to allow a chat for this session or always. It needs a client that supports MCP elicitation, such as Claude Code.
 

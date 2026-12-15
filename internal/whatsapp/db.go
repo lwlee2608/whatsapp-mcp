@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"net/url"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 var appleEpoch = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -26,6 +27,18 @@ const (
 var mediaTypes = map[int]string{
 	1: "image", 2: "video", 3: "audio", 4: "contact", 5: "location",
 	8: "document", 11: "gif", 15: "sticker",
+}
+
+// Confirmed by forensic write-ups (swift-whatsapp-messages, iLEAPP); the schema is undocumented.
+var eventTypes = map[int]string{14: "deleted", 59: "call"}
+
+// wa_contains folds case in Go because SQLite's LIKE folds ASCII only, which misses umlauts.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("wa_contains", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		haystack, _ := args[0].(string)
+		needle, _ := args[1].(string)
+		return strings.Contains(strings.ToLower(haystack), strings.ToLower(needle)), nil
+	})
 }
 
 type Chat struct {
@@ -49,7 +62,17 @@ type Message struct {
 	FromMe     bool
 	Time       time.Time
 	Text       string
+	Kind       string
 	Attachment *Attachment
+}
+
+// Filter selects the latest Count messages of ChatIDs. Since is inclusive, Before exclusive,
+// and Text matches the message text or attachment title, ignoring case.
+type Filter struct {
+	ChatIDs       []string
+	Since, Before time.Time
+	Text          string
+	Count         int
 }
 
 type DB struct{ db, contacts *sql.DB }
@@ -129,20 +152,28 @@ func (d *DB) Chats(ctx context.Context) ([]Chat, error) {
 	return chats, rows.Err()
 }
 
-func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, count int) ([]Message, error) {
-	if len(chatIDs) == 0 {
+func (d *DB) Messages(ctx context.Context, f Filter) ([]Message, error) {
+	if len(f.ChatIDs) == 0 {
 		return nil, nil
 	}
 	args := []any{typeSystem}
-	for _, id := range chatIDs {
+	for _, id := range f.ChatIDs {
 		args = append(args, id)
 	}
 	where := ""
-	if !since.IsZero() {
-		where = " AND m.ZMESSAGEDATE >= ?"
-		args = append(args, since.Sub(appleEpoch).Seconds())
+	if !f.Since.IsZero() {
+		where += " AND m.ZMESSAGEDATE >= ?"
+		args = append(args, f.Since.Sub(appleEpoch).Seconds())
 	}
-	args = append(args, count)
+	if !f.Before.IsZero() {
+		where += " AND m.ZMESSAGEDATE < ?"
+		args = append(args, f.Before.Sub(appleEpoch).Seconds())
+	}
+	if f.Text != "" {
+		where += " AND (wa_contains(m.ZTEXT, ?) OR wa_contains(mi.ZTITLE, ?))"
+		args = append(args, f.Text, f.Text)
+	}
+	args = append(args, f.Count)
 	rows, err := d.db.QueryContext(ctx, `
 		SELECT * FROM (
 			SELECT m.Z_PK, s.ZCONTACTJID, COALESCE(s.ZPARTNERNAME, s.ZCONTACTJID), COALESCE(m.ZISFROMME, 0),
@@ -155,7 +186,7 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 			JOIN ZWACHATSESSION s ON s.Z_PK = m.ZCHATSESSION
 			LEFT JOIN ZWAGROUPMEMBER gm ON gm.Z_PK = m.ZGROUPMEMBER
 			LEFT JOIN ZWAMEDIAITEM mi ON mi.Z_PK = m.ZMEDIAITEM
-			WHERE COALESCE(m.ZMESSAGETYPE, 0) != ? AND s.ZCONTACTJID IN (?`+strings.Repeat(", ?", len(chatIDs)-1)+`)`+where+`
+			WHERE COALESCE(m.ZMESSAGETYPE, 0) != ? AND s.ZCONTACTJID IN (?`+strings.Repeat(", ?", len(f.ChatIDs)-1)+`)`+where+`
 			ORDER BY m.ZMESSAGEDATE DESC, m.Z_PK DESC
 			LIMIT ?
 		) ORDER BY 8, 1`, args...)
@@ -198,6 +229,10 @@ func (d *DB) Messages(ctx context.Context, chatIDs []string, since time.Time, co
 				m.Text = title
 			}
 			m.Attachment = &Attachment{Type: typ, FileName: name, Size: size}
+		} else if event, ok := eventTypes[kind]; ok {
+			m.Kind = event
+		} else if kind != 0 && m.Text == "" {
+			m.Kind = fmt.Sprintf("type %d", kind)
 		}
 		msgs = append(msgs, m)
 	}

@@ -51,7 +51,11 @@ INSERT INTO ZWAMESSAGE (Z_PK, ZISFROMME, ZMESSAGETYPE, ZCHATSESSION, ZGROUPMEMBE
 	(7, 1, 0, 2, NULL, NULL, 806925960, NULL, 'ok'),
 	(8, 0, 0, 3, NULL, NULL, 806925700, '` + CarolJID + `', 'carol secret'),
 	(9, 0, 0, 4, NULL, NULL, 806926000, '` + CarolJID + `', 'status post'),
-	(20, 0, 0, 2, 3, NULL, 806925750, '` + GroupJID + `', 'see map');
+	(20, 0, 0, 2, 3, NULL, 806925750, '` + GroupJID + `', 'see map'),
+	(30, 0, 14, 3, NULL, NULL, 806925610, '` + CarolJID + `', NULL),
+	(31, 0, 59, 3, NULL, NULL, 806925620, '` + CarolJID + `', NULL),
+	(32, 0, 99, 3, NULL, NULL, 806925630, '` + CarolJID + `', NULL),
+	(33, 1, 0, 3, NULL, NULL, 806925640, NULL, 'ÜBER 100% Kuchen');
 PRAGMA wal_checkpoint(TRUNCATE);
 `
 
