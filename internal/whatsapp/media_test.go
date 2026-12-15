@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lwlee2608/whatsapp-mcp/internal/whatsapp/fixture"
 )
@@ -41,7 +40,7 @@ func TestDocumentNotDownloadedKeepsName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID}, time.Time{}, 1)
+	msgs, err := db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID}, Count: 1})
 	if err != nil || len(msgs) != 1 || msgs[0].Text != "" || msgs[0].Attachment == nil || msgs[0].Attachment.FileName != "report.pdf" {
 		t.Fatalf("messages = %+v, %v", msgs, err)
 	}
@@ -68,7 +67,7 @@ func TestContactAndLocationHaveNoFile(t *testing.T) {
 			t.Fatalf("%d: %v", id, err)
 		}
 	}
-	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID}, time.Time{}, 10)
+	msgs, err := db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID}, Count: 10})
 	if err != nil || msgs[0].Attachment == nil || msgs[0].Attachment.Type != "contact" || msgs[1].Attachment.Type != "location" {
 		t.Fatalf("messages = %+v, %v", msgs, err)
 	}

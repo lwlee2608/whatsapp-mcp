@@ -24,6 +24,8 @@ const (
 	defaultCount = 20
 	maxCount     = 500
 	maxPick      = 10
+	// maxField caps attachment names and quotes: WhatsApp can store a whole forwarded text as a title.
+	maxField = 120
 )
 
 const (
@@ -51,22 +53,36 @@ type ListChatsOutput struct {
 }
 
 type ReadMessagesInput struct {
-	Chat  string `json:"chat,omitempty" jsonschema:"chat name or id from list_chats; omit for all allowed chats"`
-	Count int    `json:"count,omitempty" jsonschema:"latest messages in total, 1-500, default 20"`
-	Since string `json:"since,omitempty" jsonschema:"only messages at or after this time, RFC 3339 or YYYY-MM-DD"`
+	Chat   string `json:"chat,omitempty" jsonschema:"chat name or id from list_chats; omit for all allowed chats"`
+	Count  int    `json:"count,omitempty" jsonschema:"latest messages in total, 1-500, default 20"`
+	Since  string `json:"since,omitempty" jsonschema:"only messages at or after this time, RFC 3339 or YYYY-MM-DD"`
+	Before string `json:"before,omitempty" jsonschema:"only messages before this time, RFC 3339 or YYYY-MM-DD; pass the time of the oldest message you have to page back"`
+}
+
+type SearchMessagesInput struct {
+	Query  string `json:"query" jsonschema:"text to find in message text or attachment titles, ignoring case"`
+	Chat   string `json:"chat,omitempty" jsonschema:"chat name or id from list_chats; omit to search all allowed chats"`
+	Count  int    `json:"count,omitempty" jsonschema:"latest matches in total, 1-500, default 20"`
+	Since  string `json:"since,omitempty" jsonschema:"only messages at or after this time, RFC 3339 or YYYY-MM-DD"`
+	Before string `json:"before,omitempty" jsonschema:"only messages before this time, RFC 3339 or YYYY-MM-DD"`
 }
 
 type Message struct {
 	ID         int64  `json:"id"`
-	Chat       string `json:"chat"`
-	ChatID     string `json:"chat_id"`
+	Chat       string `json:"chat,omitempty"`
+	ChatID     string `json:"chat_id,omitempty"`
 	From       string `json:"from"`
 	Time       string `json:"time"`
 	Text       string `json:"text,omitempty"`
+	Kind       string `json:"kind,omitempty"`
 	Attachment string `json:"attachment,omitempty"`
+	ReplyTo    int64  `json:"reply_to,omitempty"`
+	Quote      string `json:"quote,omitempty"`
 }
 
+// ReadMessagesOutput names the chat once when every message comes from one chat.
 type ReadMessagesOutput struct {
+	Chat     *Chat     `json:"chat,omitempty"`
 	Messages []Message `json:"messages"`
 }
 
@@ -119,42 +135,21 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 		Description: "Read recent WhatsApp messages from allowed chats, oldest first, with one line for each attachment. " + untrustedText,
 		Annotations: &mcp.ToolAnnotations{Title: "Read WhatsApp messages", ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in ReadMessagesInput) (*mcp.CallToolResult, ReadMessagesOutput, error) {
-		out := ReadMessagesOutput{Messages: []Message{}}
-		since, err := parseSince(in.Since)
-		if err != nil {
-			return nil, out, err
+		out, err := readMessages(ctx, configDir, dbPath, session, in.Chat, in.Since, in.Before, whatsapp.Filter{Count: clamp(in.Count)})
+		return nil, out, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "search_messages",
+		Description: "Search the text and attachment titles of WhatsApp messages in allowed chats, ignoring case; returns the latest matches, oldest first. " + untrustedText,
+		Annotations: &mcp.ToolAnnotations{Title: "Search WhatsApp messages", ReadOnlyHint: true},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in SearchMessagesInput) (*mcp.CallToolResult, ReadMessagesOutput, error) {
+		query := strings.TrimSpace(in.Query)
+		if query == "" {
+			return nil, ReadMessagesOutput{Messages: []Message{}}, errors.New("query is required")
 		}
-		allowed, err := allowedChats(ctx, configDir, dbPath, session)
-		if err != nil {
-			return nil, out, err
-		}
-		if in.Chat != "" {
-			allowed = setup.Match(allowed, in.Chat)
-			switch len(allowed) {
-			case 0:
-				return nil, out, fmt.Errorf("%q is not an allowed chat; use list_chats, or call allow_chat if the user asked to read it", in.Chat)
-			case 1:
-			default:
-				return nil, out, fmt.Errorf("%q matches more than one allowed chat; use a chat id from list_chats", in.Chat)
-			}
-		}
-		ids := make([]string, len(allowed))
-		for i, c := range allowed {
-			ids[i] = c.ID
-		}
-		db, err := whatsapp.Open(ctx, dbPath)
-		if err != nil {
-			return nil, out, err
-		}
-		defer db.Close()
-		msgs, err := db.Messages(ctx, ids, since, clamp(in.Count))
-		if err != nil {
-			return nil, out, err
-		}
-		for _, m := range msgs {
-			out.Messages = append(out.Messages, Message{ID: m.ID, Chat: m.Chat, ChatID: m.ChatID, From: m.Sender, Time: format(m.Time), Text: m.Text, Attachment: attachment(m.Attachment)})
-		}
-		return nil, out, nil
+		out, err := readMessages(ctx, configDir, dbPath, session, in.Chat, in.Since, in.Before, whatsapp.Filter{Text: query, Count: clamp(in.Count)})
+		return nil, out, err
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -305,6 +300,56 @@ func NewServer(configDir, dbPath, version string, host setup.Host) *mcp.Server {
 	return server
 }
 
+// readMessages narrows the allowed chats to query, if given, and reads them with the filter.
+func readMessages(ctx context.Context, configDir, dbPath string, session *sessionChats, query, since, before string, f whatsapp.Filter) (ReadMessagesOutput, error) {
+	out := ReadMessagesOutput{Messages: []Message{}}
+	var err error
+	if f.Since, err = parseTime("since", since); err != nil {
+		return out, err
+	}
+	if f.Before, err = parseTime("before", before); err != nil {
+		return out, err
+	}
+	allowed, err := allowedChats(ctx, configDir, dbPath, session)
+	if err != nil {
+		return out, err
+	}
+	if query != "" {
+		allowed = setup.Match(allowed, query)
+		switch len(allowed) {
+		case 0:
+			return out, fmt.Errorf("%q is not an allowed chat; use list_chats, or call allow_chat if the user asked to read it", query)
+		case 1:
+		default:
+			return out, fmt.Errorf("%q matches more than one allowed chat; use a chat id from list_chats", query)
+		}
+	}
+	for _, c := range allowed {
+		f.ChatIDs = append(f.ChatIDs, c.ID)
+	}
+	db, err := whatsapp.Open(ctx, dbPath)
+	if err != nil {
+		return out, err
+	}
+	defer db.Close()
+	msgs, err := db.Messages(ctx, f)
+	if err != nil {
+		return out, err
+	}
+	if len(allowed) == 1 {
+		c := chat(allowed[0])
+		out.Chat = &c
+	}
+	for _, m := range msgs {
+		msg := Message{ID: m.ID, From: m.Sender, Time: format(m.Time), Text: m.Text, Kind: m.Kind, Attachment: attachment(m.Attachment), ReplyTo: m.ReplyTo, Quote: shorten(m.Quote)}
+		if out.Chat == nil {
+			msg.Chat, msg.ChatID = m.Chat, m.ChatID
+		}
+		out.Messages = append(out.Messages, msg)
+	}
+	return out, nil
+}
+
 func confirm(ctx context.Context, req *mcp.CallToolRequest, key string, params *mcp.ElicitParams) (*mcp.ElicitResult, *mcp.CallToolResult, error) {
 	if res, ok := req.Params.InputResponses[key].(*mcp.ElicitResult); ok {
 		return res, nil, nil
@@ -365,7 +410,7 @@ func allowedChats(ctx context.Context, configDir, dbPath string, session *sessio
 	return allowed, nil
 }
 
-func parseSince(s string) (time.Time, error) {
+func parseTime(field, s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, nil
 	}
@@ -375,7 +420,7 @@ func parseSince(s string) (time.Time, error) {
 	if t, err := time.ParseInLocation(time.DateOnly, s, time.Local); err == nil {
 		return t, nil
 	}
-	return time.Time{}, fmt.Errorf("since %q is not RFC 3339 or YYYY-MM-DD", s)
+	return time.Time{}, fmt.Errorf("%s %q is not RFC 3339 or YYYY-MM-DD", field, s)
 }
 
 func clamp(n int) int {
@@ -409,10 +454,17 @@ func attachment(a *whatsapp.Attachment) string {
 	}
 	parts := []string{a.Type}
 	if a.FileName != "" {
-		parts = append(parts, a.FileName)
+		parts = append(parts, shorten(a.FileName))
 	}
 	if a.Size > 0 {
 		parts = append(parts, fmt.Sprintf("%d KB", (a.Size+1023)/1024))
 	}
 	return strings.Join(parts, ", ")
+}
+
+func shorten(s string) string {
+	if r := []rune(s); len(r) > maxField {
+		return string(r[:maxField]) + "…"
+	}
+	return s
 }

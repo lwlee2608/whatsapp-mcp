@@ -51,7 +51,7 @@ func TestChats(t *testing.T) {
 
 func TestMessages(t *testing.T) {
 	db := open(t)
-	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID, fixture.GroupJID}, time.Time{}, 5)
+	msgs, err := db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID, fixture.GroupJID}, Count: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestMessages(t *testing.T) {
 		t.Fatalf("messages:\n%s", strings.Join(got, "\n"))
 	}
 
-	msgs, err = db.Messages(context.Background(), []string{fixture.AliJID}, appleEpoch.Add(806925660*time.Second), 10)
+	msgs, err = db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID}, Since: appleEpoch.Add(806925660 * time.Second), Count: 10})
 	if err != nil || len(msgs) != 2 || msgs[0].ID != 2 || msgs[0].Sender != "me" {
 		t.Fatalf("since = %+v, %v", msgs, err)
 	}
@@ -100,8 +100,94 @@ func TestReadsWhileAppWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	msgs, err := db.Messages(context.Background(), []string{fixture.AliJID}, time.Time{}, 10)
+	msgs, err := db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID}, Count: 10})
 	if err != nil || len(msgs) != 3 {
 		t.Fatalf("messages = %d, %v", len(msgs), err)
+	}
+}
+
+func lines(msgs []Message) string {
+	var got []string
+	for _, m := range msgs {
+		got = append(got, fmt.Sprintf("%d %q %s", m.ID, m.Text, m.Kind))
+	}
+	return strings.Join(got, "\n")
+}
+
+func TestMessageKinds(t *testing.T) {
+	msgs, err := open(t).Messages(context.Background(), Filter{ChatIDs: []string{fixture.CarolJID}, Count: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "30 \"\" deleted\n31 \"\" call\n32 \"\" type 99\n33 \"ÜBER 100% Kuchen\" \n34 \"long title\" \n8 \"carol secret\" "
+	if got := lines(msgs); got != want {
+		t.Fatalf("kinds:\n%s", got)
+	}
+}
+
+func TestMessagesBefore(t *testing.T) {
+	msgs, err := open(t).Messages(context.Background(), Filter{ChatIDs: []string{fixture.CarolJID}, Before: appleEpoch.Add(806925630 * time.Second), Count: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(msgs); got != "30 \"\" deleted\n31 \"\" call" {
+		t.Fatalf("before:\n%s", got)
+	}
+}
+
+func TestSearchText(t *testing.T) {
+	db := open(t)
+	all := []string{fixture.AliJID, fixture.GroupJID, fixture.CarolJID}
+	for query, want := range map[string]string{
+		"über":  "33 \"ÜBER 100% Kuchen\" ",
+		"100%":  "33 \"ÜBER 100% Kuchen\" ",
+		"_":     "",
+		"BEACH": "3 \"beach day\" ",
+		"hi":    "1 \"hi from ali\" \n2 \"hi ali\" ",
+	} {
+		msgs, err := db.Messages(context.Background(), Filter{ChatIDs: all, Text: query, Count: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lines(msgs); got != want {
+			t.Fatalf("search %q:\n%s", query, got)
+		}
+	}
+	msgs, err := db.Messages(context.Background(), Filter{ChatIDs: []string{fixture.AliJID}, Text: "carol", Count: 10})
+	if err != nil || len(msgs) != 0 {
+		t.Fatalf("search outside chats = %v, %v", lines(msgs), err)
+	}
+}
+
+func TestReplies(t *testing.T) {
+	msgs, err := open(t).Messages(context.Background(), Filter{ChatIDs: []string{fixture.CarolJID, fixture.AliJID}, Count: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range msgs {
+		if m.ReplyTo != 0 || m.Quote != "" {
+			got = append(got, fmt.Sprintf("%d -> %d %q", m.ID, m.ReplyTo, m.Quote))
+		}
+	}
+	// Message 1 in Ali quotes message 8 in Carol: never linked across chats.
+	if strings.Join(got, ",") != `8 -> 33 "ÜBER 100% Kuchen"` {
+		t.Fatalf("replies = %v", got)
+	}
+}
+
+func TestQuotedStanza(t *testing.T) {
+	for in, want := range map[string]string{
+		"\x2a\x03S33":                   "S33",
+		"\x08\x01\x2a\x02ab":            "ab",
+		"\x12\x01x\x2a\x01z":            "z",
+		"\x0d\x00\x00\x00\x00\x2a\x01q": "q",
+		"\x2a\x09ab":                    "",
+		"":                              "",
+		"\x2a":                          "",
+	} {
+		if got := quotedStanza([]byte(in)); got != want {
+			t.Fatalf("quotedStanza(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

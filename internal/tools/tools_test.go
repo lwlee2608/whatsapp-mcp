@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -103,9 +104,16 @@ func decode[T any](t *testing.T, res *mcp.CallToolResult) T {
 func summary(out ReadMessagesOutput) string {
 	var lines []string
 	for _, m := range out.Messages {
-		line := m.Chat + " " + m.From + ": " + m.Text
+		chat := m.Chat
+		if out.Chat != nil {
+			chat = out.Chat.Name
+		}
+		line := chat + " " + m.From + ": " + m.Text
 		if m.Attachment != "" {
 			line += " [" + m.Attachment + "]"
+		}
+		if m.Kind != "" {
+			line += " (" + m.Kind + ")"
 		}
 		lines = append(lines, line)
 	}
@@ -209,7 +217,7 @@ func TestDescriptionsWarnUntrusted(t *testing.T) {
 	}
 	defer session.Close()
 	res, err := session.ListTools(ctx, nil)
-	if err != nil || len(res.Tools) != 4 {
+	if err != nil || len(res.Tools) != 5 {
 		t.Fatalf("tools = %+v, %v", res, err)
 	}
 	for _, tool := range res.Tools {
@@ -338,5 +346,74 @@ func TestAllowChatKeepsAnswerWhenChatsReorder(t *testing.T) {
 	}})
 	if out := decode[AllowChatOutput](t, call("allow_chat", map[string]any{"chat": "a"})); asked != 1 || len(out.Chats) != 1 || out.Chats[0].ID != fixture.CarolJID {
 		t.Fatalf("allow = %+v, asked %d", out, asked)
+	}
+}
+
+var carol = config.Chat{ID: fixture.CarolJID, Name: "Carol"}
+
+func appleTime(sec int64) string {
+	return time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(sec) * time.Second).Format(time.RFC3339)
+}
+
+func TestReadBeforeShowsKinds(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{carol}})
+	got := summary(decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "carol", "before": appleTime(806925640)})))
+	if got != "Carol Carol:  (deleted)\nCarol Carol:  (call)\nCarol Carol:  (type 99)" {
+		t.Fatalf("before:\n%s", got)
+	}
+	if res := call("read_messages", map[string]any{"before": "yesterday"}); !res.IsError {
+		t.Fatalf("bad before = %s", text(res))
+	}
+}
+
+func TestSearchMessagesOnlyAllowedChats(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{ali, carol}})
+	if got := summary(decode[ReadMessagesOutput](t, call("search_messages", map[string]any{"query": "über"}))); got != "Carol me: ÜBER 100% Kuchen" {
+		t.Fatalf("umlaut:\n%s", got)
+	}
+	if got := summary(decode[ReadMessagesOutput](t, call("search_messages", map[string]any{"query": "HI", "chat": "ali", "count": 1}))); got != "Ali me: hi ali" {
+		t.Fatalf("chat + count:\n%s", got)
+	}
+	if out := decode[ReadMessagesOutput](t, call("search_messages", map[string]any{"query": "beach"})); len(out.Messages) != 0 {
+		t.Fatalf("not allowed chat leaked: %s", summary(out))
+	}
+	for _, args := range []map[string]any{{"query": " "}, {"query": "hi", "chat": "family"}} {
+		if res := call("search_messages", args); !res.IsError {
+			t.Fatalf("%v = %s", args, text(res))
+		}
+	}
+}
+
+func TestSearchNeedsAllowlist(t *testing.T) {
+	call, _, _ := connect(t, config.Config{})
+	if res := call("search_messages", map[string]any{"query": "hi"}); !res.IsError || strings.Contains(text(res), "hi from ali") {
+		t.Fatalf("search = %s", text(res))
+	}
+}
+
+func TestOneChatIsNamedOnce(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{ali, carol}})
+	out := decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "carol", "count": 3}))
+	if out.Chat == nil || out.Chat.ID != fixture.CarolJID || out.Messages[0].Chat != "" || out.Messages[0].ChatID != "" {
+		t.Fatalf("one chat = %+v", out)
+	}
+	out = decode[ReadMessagesOutput](t, call("read_messages", map[string]any{}))
+	if out.Chat != nil || out.Messages[0].ChatID == "" {
+		t.Fatalf("two chats = %+v", out)
+	}
+}
+
+func TestLongAttachmentNameAndQuoteAreShortened(t *testing.T) {
+	call, _, _ := connect(t, config.Config{Chats: []config.Chat{carol}})
+	out := decode[ReadMessagesOutput](t, call("read_messages", map[string]any{"chat": "carol", "count": 2}))
+	doc, reply := out.Messages[0], out.Messages[1]
+	if !strings.HasPrefix(doc.Attachment, "document, abab") || !strings.Contains(doc.Attachment, "…, 1 KB") || len([]rune(doc.Attachment)) > maxField+20 {
+		t.Fatalf("attachment = %q", doc.Attachment)
+	}
+	if reply.ReplyTo != 33 || reply.Quote != "ÜBER 100% Kuchen" {
+		t.Fatalf("reply = %+v", reply)
+	}
+	if got := shorten(strings.Repeat("ä", maxField+5)); len([]rune(got)) != maxField+1 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("shorten = %q", got)
 	}
 }
