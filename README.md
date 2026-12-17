@@ -1,27 +1,30 @@
 # whatsapp-mcp
 
-Local stdio MCP server that lets Claude Code, or any MCP client, read your WhatsApp messages and attachments from the WhatsApp app on your Mac. You do not copy and paste chats into the agent.
+Local stdio MCP server that lets Pi, Claude Code, and other MCP clients read messages and attachments from the WhatsApp app on your Mac.
 
 The server only reads. It does not send, react, or change WhatsApp data.
 
 ## Requirements
 
 - macOS with the WhatsApp Mac app, signed in and synced.
-- Full Disk Access for the app that runs Claude Code (your terminal, or the Claude app), not for WhatsApp: System Settings → Privacy & Security → Full Disk Access. Quit and reopen that app after. macOS blocks the WhatsApp data folder without it.
+- In System Settings → Privacy & Security → Full Disk Access, grant access to the app that runs Pi or Claude Code (your terminal or the Claude app), not to WhatsApp. Quit and reopen that app.
 
 ## Install
 
-As a Claude Code plugin (macOS only):
+**Pi** (includes Telegram and Discord): `pi install git:github.com/lwlee2608/agent-plugins`
+
+### Claude Code
+
+Run these commands in Claude Code to install only WhatsApp:
 
 ```
-/plugin marketplace add lwlee2608/whatsapp-mcp
-/plugin install whatsapp-mcp@whatsapp-mcp
-/whatsapp-mcp:whatsapp-setup
+/plugin marketplace add lwlee2608/agent-plugins
+/plugin install whatsapp-mcp@lwlee2608
 ```
 
-The plugin downloads the release binary for your Mac and checks its checksum. The setup skill checks Full Disk Access and helps you allow chats.
+Restart Claude Code, then run `/whatsapp-mcp:whatsapp-setup` to check Full Disk Access and choose chats. Run `/mcp` to check the connection.
 
-Or with Go:
+### Go (standalone binary)
 
 ```sh
 go install github.com/lwlee2608/whatsapp-mcp/cmd/whatsapp-mcp@latest
@@ -34,9 +37,10 @@ Setup checks that it can open the WhatsApp database, then registers the server w
 
 The server reads only the chats you allow. It reads nothing while the list is empty.
 
-Ask the agent to read a chat. If the chat is not allowed, the agent calls `allow_chat`, and Claude Code shows a dialog. If the name matches several chats, the user picks one or more there. The user can allow for this session, allow always, or decline. The agent cannot answer the dialog. A session allow ends when the Claude Code session ends. An "always" allow goes into the config file.
+- **Pi:** Run `/whatsapp-allow` or `/whatsapp-allow <name>` to filter the list. Select a chat and confirm permanent access.
+- **Claude Code:** Ask Claude to read a chat. If the chat is not allowed, Claude calls `allow_chat`. In the dialog, choose one or more chats and allow access for this session, allow always, or decline.
 
-Or allow chats from the shell:
+Pi and Claude Code share permanent approvals. With the standalone binary, you can also manage chats from the shell:
 
 ```sh
 whatsapp-mcp allow chat            # list chats
